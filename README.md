@@ -70,9 +70,10 @@ Sau đó trong game mở **Cài đặt → Server URL** nhập URL server (hoặ
 
 ## Deploy GitHub Pages
 
+- **Đang chạy:** https://kimquan2005-a11y.github.io/evowars-neon-arena/ — deploy từ nhánh `gh-pages` (chứa nội dung `dist/` + `.nojekyll`), Pages đặt **Source: Deploy from a branch → `gh-pages` / (root)**.
 - `vite.config.ts` đặt `base: './'` nên `dist/` chạy được ở `https://<user>.github.io/<repo>/`.
-- Workflow `.github/workflows/deploy.yml` tự build và deploy khi push lên `main` (cần bật **Settings → Pages → Source: GitHub Actions**).
-- Fallback thủ công: build rồi đẩy `dist/` lên nhánh `gh-pages` và bật Pages từ nhánh đó.
+- **Cập nhật bản deploy thủ công:** `npm run build` → copy `dist/*` vào nhánh `gh-pages` → push.
+- **Tự động hóa bằng GitHub Actions (tùy chọn):** file workflow mẫu nằm ở `.github/workflows/deploy.yml` (build + deploy khi push `main`). File này chưa được đẩy lên repo vì token hiện tại thiếu scope `workflow`; khi cần CI tự deploy, thêm file đó qua giao diện GitHub (hoặc token có scope `workflow`) rồi bật **Settings → Pages → Source: GitHub Actions**.
 
 ## Cấu trúc thư mục
 
@@ -88,7 +89,7 @@ src/
 └── styles/        # CSS theo lớp: base, menu, lobby, hud, overlays, touch, responsive
 server/            # (tùy chọn) Node + Socket.io authoritative server
 tests/             # smoke.mjs (Playwright: solo | mobile | p2p)
-.github/           # workflow deploy GitHub Pages
+.github/           # workflow mẫu deploy GitHub Pages (chưa push — xem mục Deploy)
 docs/              # ghi chú cấu hình OpenCode
 ```
 

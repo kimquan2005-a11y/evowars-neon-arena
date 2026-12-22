@@ -11,7 +11,8 @@
   - `node tests/smoke.mjs mobile` → **22/22 PASS**.
   - `node tests/smoke.mjs p2p` → **12/12 PASS** (2 context, PeerJS cloud thật).
 - Server tùy chọn (`server/`): mã nguồn hoàn chỉnh, **chưa cài dependency / chưa smoke-test** trong phiên này.
-- Deploy: chưa deploy (repo GitHub + Pages URL dự kiến `https://kimquan2005-a11y.github.io/evowars-neon-arena/`).
+- Deploy: **đã deploy** — repo công khai `https://github.com/kimquan2005-a11y/evowars-neon-arena` (nhánh `main`), bản chạy tại `https://kimquan2005-a11y.github.io/evowars-neon-arena/` (nhánh `gh-pages`, kiểm tra live: menu + tạo phòng P2P `prod` + guest vào phòng qua link mời + đồng bộ vị trí, 0 console error).
+- Workflow `.github/workflows/deploy.yml`: giữ local, chưa push (token thiếu scope `workflow`); muốn CI tự deploy thì thêm qua GitHub UI rồi đổi Pages Source sang GitHub Actions.
 
 ## Kiến trúc tóm tắt
 - Frontend: Vite + TypeScript strict + Canvas 2D thuần (không PixiJS), PeerJS (WebRTC DataChannel), Socket.io client (tùy chọn).
@@ -48,10 +49,11 @@
 - **Sửa lỗi layer UI**: `main.ts` đặt id layer đúng `#hud-layer`/`#overlay-layer`/... để CSS xếp lớp đúng (overlay luôn trên HUD, kể cả khi nhân vật chết).
 
 ## Việc tiếp theo
-1. Khởi tạo git repo, commit, tạo repo GitHub `kimquan2005-a11y/evowars-neon-arena`, push `main`.
-2. Deploy GitHub Pages (workflow `.github/workflows/deploy.yml` nếu token cho phép, fallback nhánh `gh-pages` + Pages API) và kiểm tra URL công khai trên điện thoại.
-3. (Tùy chọn) Cài dependency + typecheck + smoke-test server Socket.io.
-4. (Tùy chọn) Bổ sung assertion smoke riêng cho nâng cấp (tiến hóa nhiều cấp, zoom camera, nhặt item đồng bộ giữa 2 peer) và đo độ mượt ở trình duyệt GPU thật 60 FPS (môi trường hiện tại chặn cửa sổ Chromium headed; headless dùng SwiftShader ~10 FPS).
+1. ~~Khởi tạo git repo, commit, tạo repo GitHub `kimquan2005-a11y/evowars-neon-arena`, push `main`.~~ (xong)
+2. ~~Deploy GitHub Pages và kiểm tra URL công khai.~~ (xong — nhánh `gh-pages`)
+3. (Tùy chọn) Thêm workflow `.github/workflows/deploy.yml` qua GitHub UI (cần scope `workflow`) để CI tự deploy khi push `main`.
+4. (Tùy chọn) Cài dependency + typecheck + smoke-test server Socket.io.
+5. (Tùy chọn) Bổ sung assertion smoke riêng cho nâng cấp (tiến hóa nhiều cấp, zoom camera, nhặt item đồng bộ giữa 2 peer) và đo độ mượt ở trình duyệt GPU thật 60 FPS (môi trường hiện tại chặn cửa sổ Chromium headed; headless dùng SwiftShader ~10 FPS).
 
 ## Hạn chế đã biết
 - Headless Playwright dùng SwiftShader (7–11 FPS) nên không đo được cảm giác 60 FPS thật; logic dự đoán/nội suy đã được kiểm chứng bằng số liệu ở mức frame (dash ~180 px, không giật lùi khi đủ frame).
