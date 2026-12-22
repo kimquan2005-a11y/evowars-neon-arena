@@ -1,0 +1,101 @@
+# ARCHITECTURE — EvoWars: Neon Arena
+
+## 1. Tổng quan
+Game web 2D top-down đấu trường tiến hóa 12 cấp (phong cách Dark Neon Fantasy, nhân vật chibi procedural). Chạy tĩnh trên GitHub Pages (mặc định P2P WebRTC qua PeerJS, room code 5 ký tự, có link mời `?room=CODE`) hoặc dùng dedicated server Node.js + Socket.io (tùy chọn).
+
+```
+Browser (Host)                                  Browser (Client) / Mobile
+┌─────────────────────────────┐   DataChannel  ┌──────────────────────────────┐
+│ main.ts + UI (Menu/Lobby/   │◄──────────────►│ main.ts + UI                 │
+│ HUD/Touch/Overlays)         │  lobby/snap/   │  ├─ RoomSession (client)     │
+│ RoomSession (p2p-host)      │  input         │  │   ├─ PeerJsAdapter        │
+│  ├─ PeerJsAdapter (host)    │                │  │   ├─ local prediction    │
+│  └─ RoomAuthority           │                │  │   └─ snapshot interp     │
+│      └─ GameSim (30Hz)      │                │  └─ MatchRenderer (Canvas)   │
+│ MatchRenderer (Canvas)      │                │                              │
+└─────────────────────────────┘                └──────────────────────────────┘
+          │ PeerJS signaling (0.peerjs.com) + STUN/TURN (chỉ để thiết lập kết nối)
+          ▼
+   Chế độ server: SocketIoAdapter ◄── Socket.io ──► server/src/index.ts ── RoomAuthority ── GameSim (30Hz)
+```
+
+## 2. Nguyên tắc mạng
+- **Signaling ≠ Game server**: PeerJS cloud chỉ trao đổi SDP/ICE; dữ liệu đi trực tiếp qua WebRTC DataChannel. Server Node tùy chọn đóng vai trò host logic (reuse `RoomAuthority`), hỗ trợ TURN khi cấu hình `VITE_TURN_*`.
+- **Host-Authoritative**: Client chỉ gửi `ClientInput` (`{seq, moveX, moveY, aim, attack, dashSeq}`). Host clamp input, tự tính vị trí/tốc độ/cooldown/sát thương/XP; mọi thay đổi state đến từ snapshot/event của host.
+- **Tick 30 Hz** (`FIXED_DT = 1/30`), snapshot **15 Hz** (`SNAPSHOT_EVERY_TICKS = 2`) + gửi ngay khi đổi stage. Client render 60 FPS bằng nội suy theo tick clock + dự đoán cục bộ + hiệu chỉnh mượt.
+- **Phòng**: mã 5 ký tự (bảng `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, sinh bằng `crypto.getRandomValues`). Peer id: host `evowars-v2-<env>-<CODE>`, client `evowars-v2-<env>-c-<clientId>`. Tối đa `MAX_HUMANS = 8` người, `MAX_BOTS = 7`, tổng `MAX_PARTICIPANTS = 8` chiến binh/phòng.
+- **Mất kết nối**: client giữ slot 10 s (`PEER_RECONNECT_GRACE_MS`) và tự reconnect (3 lần, backoff 0.7/1.5/3 s). Host P2P rời phòng → gửi `hostLeft` → client hiện overlay "Chủ phòng đã rời phòng" (Tạo phòng mới / Về menu). Chế độ server dùng `transferHost`.
+- **Chống hack cơ bản**: kẹp biên arena, chuẩn hoá/clamp input, giới hạn tần suất input, cooldown chém/dash do host quyết định, validate settings/name/color, `hello.clientId` phải khớp peer id của transport, rate limit gói tin.
+
+## 3. Module chính
+### src/shared/ (thuần TypeScript, không DOM)
+- `types.ts` — profile, settings, lobby, `Snapshot`, `PlayerSnapshot` (có `ack`, `dashActive`, `dashCd`, `slow`, `buffs`), `PickupSnapshot`, `HoleSnapshot`, `GameEvent`, `ClientInput`.
+- `constants.ts` — tick rate, snapshot cadence, `INTERP_DELAY_MS`, `ARENA_RADIUS = 1600`, giới hạn phòng, `PARTICLE_BUDGET`, `DURATION_OPTIONS`, sanitize helpers.
+- `evolution.ts` — 12 cấp tiến hóa: tên, mô tả, màu/đặc trưng hình ảnh.
+- `balance.ts` — chỉ số cân bằng theo cấp (HP, damage, speed, range, dash CD, radius, slash sweep, XP), combat constants, bot difficulty, XP/combo/respawn.
+- `items.ts` — 20 loại vật phẩm/buff (`PickupKind`, `BuffKind`, thời lượng, mô tả).
+- `protocol.ts` — `PROTOCOL_VERSION = 2`, union `C2HMessage` / `H2CMessage`.
+- `rng.ts` — PRNG có seed cho trang trí procedural.
+
+### src/core/ (logic thuần, không DOM/render/ui/audio)
+- `simulation.ts` — `GameSim`: vòng lặp mô phỏng, chiến đấu (windup/active/recovery sector hitbox, knockback, hitstop), XP/combo, respawn, sudden death, pickups/buffs/items, orb, va chạm, bot AI, sự kiện VFX; `buildSnapshot` ghi `ack = input.seq` đã áp dụng.
+- `RoomAuthority.ts` — quản lý phòng/lobby/phase/settings/start/tick/hello/reconnect, dùng chung cho host P2P và server; outbox `flush()`.
+- `Bot.ts` — AI bot theo máy trạng thái (DODGE/FLEE/ATTACK/SEEK/FARM/IDLE), xuất `ClientInput` như người.
+- `prediction.ts` — dự đoán cục bộ thuần: `stepLocalPrediction`, `reconcileLocalPrediction` (nhánh local-authority và remote-client replay pending inputs).
+- `Camera.ts` — follow lerp 11/s, look-ahead mượt, zoom theo tier, screen shake, `snapTo`.
+- `collision.ts`, `Player.ts`, `Match.ts`, `GameLoop.ts`, `InputState.ts`, `simTypes.ts` — va chạm, thực thể, vòng đời trận, fixed timestep, kiểu nội bộ.
+
+### src/render/ (Canvas 2D procedural, chỉ đọc state)
+- `MatchRenderer.ts` — nhận snapshot, nội suy remote theo tick clock, dự đoán + hiệu chỉnh vị trí local, xếp hàng event remote, camera look-ahead theo vận tốc local, gọi render modules.
+- `drawPlayer.ts` — 12 silhouette chibi procedural (giáp, cánh, sừng, hào quang, nhật thực/tinh vân), hit flash.
+- `drawWeapon.ts` — vũ khí theo cấp, slash arc 3 lớp, afterimage dash.
+- `itemIcons.ts` — icon 20 vật phẩm/buff.
+- `VfxSystem.ts` — pool hạt, chữ bay, sóng xung kích, sét, hố đen, phân thân, blink, phoenix, kiếm vệ tinh.
+- `Arena.ts` — nền arena prerender, rune động, biên neon, trụ năng lượng, ember.
+- `palette.ts`, `RenderUtils.ts` — bảng màu Dark Neon Fantasy, glow sprite cache.
+
+### src/network/
+- `NetworkAdapter.ts` — interface transport + adapter message envelope (`AdapterMessage`).
+- `peerjs/PeerJsAdapter.ts` — PeerJS host/client, retry tạo peer, `dialHost` nhiều lần, reconnect, `hostLeft`.
+- `socketio/SocketIoAdapter.ts` — kết nối server tùy chọn qua Socket.io.
+- `RoomSession.ts` — orchestration mức cao (`local`, `p2p-host`, `p2p-client`, `server-host`, `server-client`): tạo/join phòng, vòng lặp gửi input 30 Hz, nhận snapshot, lưu 48 input gần nhất (`recentInputs`), `armWelcome` có timeout, `hasLocalAuthority`.
+- `roomCode.ts` — sinh/kiểm tra mã phòng 5 ký tự + peer id + clientId (sessionStorage).
+- `ice.ts` — cấu hình STUN/TURN.
+
+### src/ui/
+- `MenuScreen.ts`, `LobbyScreen.ts`, `Hud.ts`, `TouchControls.ts`, `InputController.ts`, `Overlays.ts` (Pause, Results, HostLeft, Reconnect, Toasts), `settings.ts` (persist localStorage), `dom.ts`.
+
+### src/audio/
+- `AudioEngine.ts` — Web Audio synth SFX + ambient BGM, mute, unlock theo user gesture.
+
+### server/ (tùy chọn)
+- `src/index.ts` — Socket.io authoritative server (Node http + socket.io, `/health`, `room:create`/`room:join`/`msg`/`relay`, `transferHost`), tái sử dụng `RoomAuthority`.
+- `package.json` — dependencies riêng (`socket.io`, `tsx`, TypeScript).
+
+## 4. Giao thức tóm tắt
+- Mọi message có `{ v: PROTOCOL_VERSION, t, seq }`; khi đi qua adapter, message được bọc trong `WireEnvelope { t: 'relay', v, seq, payload }` (adapter tự mở envelope trước khi giao cho `RoomSession`).
+- `C2H`: `hello`, `ready`, `settings`, `start`, `toLobby`, `input`, `respawn`, `ping`, `leave`.
+- `H2C`: `welcome`, `lobby`, `snapshot`, `pong`, `error`, `notice`, `hostLeft`.
+- `Snapshot`: tick, stage, mode, timeLeft, duration, elapsed, countdown, safeRadius, suddenLeft, players[] (kèm `ack`, `dashActive`, `dashCd`, `slow`, `buffs`), pickups[], holes[], events[], results[].
+- `GameEvent`: `slash`, `hit`, `dash`, `evolve`, `death`, `respawn`, `pickup`, `shock`, `lightning`, `blink`, `phoenix`.
+
+## 5. Luồng dữ liệu trận đấu & chuyển động
+1. Host `RoomAuthority.startGame()` tạo `GameSim` từ settings + danh sách người chơi + bot.
+2. Mỗi 1/30 s: `RoomSession.pumpAuthority()` → gom input mới nhất → `authority.tick(dt)` → `GameSim.tick` → outbox (`lobby`/`snapshot`/`event`).
+3. Host phát snapshot cho client qua DataChannel; đồng thời giao trực tiếp cho `MatchRenderer` của host. Local host cũng chạy dự đoán nhưng ở chế độ local-authority (giữ dash vừa bấm, không replay input).
+4. Client nhận snapshot → lưu buffer nội suy (tối đa 6) → `reconcileLocalPrediction` (remote-client) replay các input chưa được ack → renderer vẽ vị trí local = dự đoán + offset hiệu chỉnh tắt dần.
+5. Remote players: nội suy giữa 2 snapshot quanh `renderTick = latestTick - INTERP_TICKS`, ngoại suy ngắn ≤ 0.14 s khi thiếu snapshot; góc nội suy theo đường ngắn nhất.
+6. 60 FPS: `MatchRenderer.frame(dt)` lấy trạng thái đã nội suy/dự đoán → vẽ arena, nhân vật, VFX, HUD (HUD cập nhật từ snapshot, tối đa tiết chế DOM mỗi frame).
+
+## 6. Chống hack & giới hạn
+- Input được clamp: `move` chuẩn hoá ≤ 1, `aim` hữu hạn; `dashSeq` chỉ kích hoạt dash khi hết cooldown.
+- Vị trí luôn do host tính từ input; kẹp trong bán kính arena; va chạm trụ giải quyết phía host.
+- Tên ≤ 16 ký tự (lọc ký tự điều khiển); màu thuộc palette; settings sanitize (bot 0–7, thời gian theo `DURATION_OPTIONS`, tổng người + bot ≤ 8).
+- Giới hạn tần suất gói tin phía host/server, bỏ qua gói sai/trùng; input queue tối đa 4, mỗi tick áp dụng tối đa 1 input.
+- Snapshot làm tròn số, không gửi dữ liệu nội bộ như hitIds/AI.
+
+## 7. Deploy
+- `npm run build` → `dist/` với `base: './'`.
+- GitHub Actions `.github/workflows/deploy.yml` build & deploy GitHub Pages khi push `main` (cần bật **Settings → Pages → Source: GitHub Actions**).
+- Fallback deploy tay: build rồi push `dist/` lên nhánh `gh-pages`, bật Pages từ nhánh đó.
+- Dedicated server: `cd server && npm install && npm start` (hoặc `npm run server:dev` từ root), sau đó nhập URL server vào Cài đặt → Server URL (hoặc `VITE_SERVER_URL`).

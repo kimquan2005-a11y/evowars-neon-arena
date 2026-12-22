@@ -1,0 +1,10 @@
+node_modules/
+dist/
+server/node_modules/
+*.local
+.DS_Store
+*.log
+.vite/
+playwright-report/
+test-results/
+.playwright-mcp/

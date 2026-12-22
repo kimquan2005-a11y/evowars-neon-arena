@@ -1,0 +1,18 @@
+{
+  "name": "EvoWars: Neon Arena",
+  "short_name": "EvoWars",
+  "description": "Đấu trường tiến hóa 2D neon — online P2P, bot AI, chơi trên mọi thiết bị.",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#070712",
+  "theme_color": "#070712",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

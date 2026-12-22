@@ -1,0 +1,23 @@
+{
+  "name": "evowars-neon-arena-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Optional authoritative Socket.io server for EvoWars: Neon Arena. Reuses the pure RoomAuthority from ../src/core so gameplay matches P2P mode.",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.2",
+    "typescript": "~5.9.3"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

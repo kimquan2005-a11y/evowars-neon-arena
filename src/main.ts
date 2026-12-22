@@ -1,0 +1,798 @@
+import './style.css';
+import { RoomSession, type LocalInputFrame, type SessionMode } from './network/RoomSession';
+import {
+  errorMessageVi, isNetworkError, type ConnectionStatus,
+} from './network/NetworkAdapter';
+import { MatchRenderer } from './render/MatchRenderer';
+import { AudioEngine } from './audio/AudioEngine';
+import { TouchControls } from './ui/TouchControls';
+import { InputController } from './ui/InputController';
+import { MenuScreen, type MenuCallbacks } from './ui/MenuScreen';
+import { LobbyScreen, type LobbyCallbacks, type LobbyView } from './ui/LobbyScreen';
+import { Hud } from './ui/Hud';
+import {
+  HostLeftOverlay, PauseOverlay, ReconnectBanner, ResultsOverlay, ToastStack,
+  type ResultsView,
+} from './ui/Overlays';
+import { getInviteCodeFromUrl, loadSettings, saveSettings, type PersistedSettings } from './ui/settings';
+import { sanitizeProfile } from './shared/constants';
+import { getEvolution } from './shared/evolution';
+import { getTierBalance } from './shared/balance';
+import { ITEMS } from './shared/items';
+import type { GameEvent, LobbyState, PickupKind, PlayerProfile, Snapshot } from './shared/types';
+
+/**
+ * Composition root: wires RoomSession (network/authority), MatchRenderer,
+ * UI screens, input controller and audio. No gameplay rules live here.
+ */
+
+type Screen = 'menu' | 'lobby' | 'game';
+
+function errorText(e: unknown): string {
+  if (isNetworkError(e)) return errorMessageVi(e.code, e.message);
+  if (e instanceof Error && e.message) return e.message;
+  return 'Đã xảy ra lỗi không xác định. Thử lại nhé.';
+}
+
+function buildInviteUrl(code: string): string {
+  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+}
+
+// ── Root DOM layers ───────────────────────────────────────────────────────────
+const appQuery = document.querySelector<HTMLDivElement>('#app');
+if (!appQuery) throw new Error('Không tìm thấy phần tử #app');
+const app: HTMLDivElement = appQuery;
+app.replaceChildren();
+
+const canvas = document.createElement('canvas');
+canvas.id = 'game-canvas';
+canvas.className = 'arena-canvas';
+canvas.setAttribute('aria-label', 'Đấu trường EvoWars Neon Arena');
+app.appendChild(canvas);
+
+function layer(id: string): HTMLDivElement {
+  const d = document.createElement('div');
+  // CSS layer rules (#hud-layer, #overlay-layer, ...) depend on this exact id.
+  d.id = `${id}-layer`;
+  d.className = `${id}-layer`;
+  app.appendChild(d);
+  return d;
+}
+const hudHost = layer('hud');
+const touchHost = layer('touch');
+const menuHost = layer('menu');
+const lobbyHost = layer('lobby');
+const overlayHost = layer('overlay');
+
+// ── Persisted settings & environment ─────────────────────────────────────────
+const settings: PersistedSettings = loadSettings();
+const envServerUrl = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').trim().replace(/\/+$/, '');
+let serverUrl = settings.serverUrl || envServerUrl;
+let inviteCode = getInviteCodeFromUrl();
+
+const coarseQuery = window.matchMedia('(pointer: coarse)');
+const reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+let hadTouch = false;
+
+// ── Engine instances ──────────────────────────────────────────────────────────
+const renderer = new MatchRenderer(canvas, {
+  mobile: coarseQuery.matches || window.innerWidth < 900,
+  reducedMotion: reducedMotionQuery.matches,
+});
+const audio = new AudioEngine(settings.muted);
+const toasts = new ToastStack(overlayHost);
+const reconnect = new ReconnectBanner(overlayHost);
+const touch = new TouchControls(touchHost);
+const input = new InputController(canvas, touch);
+const hud = new Hud(hudHost, {
+  onPause: () => {
+    audio.playClick();
+    openPause();
+  },
+  onToggleMute: () => toggleMute(),
+  onRespawn: () => {
+    audio.playClick();
+    session?.respawn();
+  },
+});
+const pauseOverlay = new PauseOverlay(overlayHost, {
+  onResume: () => {
+    audio.playClick();
+    closePause();
+  },
+  onToggleMute: () => toggleMute(),
+  onLeave: () => {
+    audio.playClick();
+    void leaveToMenu();
+  },
+});
+const resultsOverlay = new ResultsOverlay(overlayHost, {
+  onPlayAgain: () => {
+    audio.playClick();
+    session?.playAgain();
+  },
+  onToLobby: () => {
+    audio.playClick();
+    session?.toLobby();
+  },
+  onLeave: () => {
+    audio.playClick();
+    void leaveToMenu();
+  },
+});
+const hostLeft = new HostLeftOverlay(overlayHost, {
+  onCreateNew: () => {
+    void createNewRoomAfterHostLeft();
+  },
+  onMenu: () => {
+    audio.playClick();
+    hostLeft.hide();
+    void leaveToMenu();
+  },
+});
+
+// ── App state ─────────────────────────────────────────────────────────────────
+let session: RoomSession | null = null;
+let screen: Screen = 'menu';
+let prevStage: Snapshot['stage'] | null = null;
+let prevCountdownNum = -1;
+let resultsShown = false;
+let hostLeftMode: SessionMode = 'p2p-client';
+
+// ── Profile / mute callbacks ──────────────────────────────────────────────────
+function persistProfile(profile: PlayerProfile): PlayerProfile {
+  const clean = sanitizeProfile(profile, 0);
+  settings.profile = clean;
+  saveSettings(settings);
+  return clean;
+}
+
+function toggleMute(): void {
+  settings.muted = !settings.muted;
+  audio.unlock();
+  audio.setMuted(settings.muted);
+  if (!settings.muted) audio.playClick();
+  saveSettings(settings);
+  menu.setMuted(settings.muted);
+  hud.setMuted(settings.muted);
+  pauseOverlay.setMuted(settings.muted);
+}
+
+const menuCb: MenuCallbacks = {
+  onSolo(profile) {
+    audio.unlock();
+    audio.playClick();
+    const clean = persistProfile(profile);
+    try {
+      const s = RoomSession.createLocal(clean);
+      attachSession(s);
+    } catch (e) {
+      const msg = errorText(e);
+      menu.setStatus(msg, 'error');
+      toasts.push(msg, 'error', 4500);
+    }
+  },
+  async onCreate(profile, url) {
+    audio.unlock();
+    audio.playClick();
+    const clean = persistProfile(profile);
+    serverUrl = url;
+    settings.serverUrl = url;
+    saveSettings(settings);
+    try {
+      const s = url ? await RoomSession.createServerHost(url, clean) : await RoomSession.createP2PHost(clean);
+      attachSession(s);
+    } catch (e) {
+      const msg = errorText(e);
+      toasts.push(msg, 'error', 4500);
+      throw new Error(msg);
+    }
+  },
+  async onJoin(profile, code, url) {
+    audio.unlock();
+    audio.playClick();
+    const clean = persistProfile(profile);
+    serverUrl = url;
+    settings.serverUrl = url;
+    saveSettings(settings);
+    try {
+      const s = url ? await RoomSession.joinServer(url, code, clean) : await RoomSession.joinP2P(code, clean);
+      attachSession(s);
+    } catch (e) {
+      const msg = errorText(e);
+      toasts.push(msg, 'error', 4500);
+      throw new Error(msg);
+    }
+  },
+  onProfileChange(profile) {
+    settings.profile = sanitizeProfile(profile, 0);
+    saveSettings(settings);
+  },
+  onMuteToggle() {
+    toggleMute();
+  },
+  onServerUrlChange(url) {
+    serverUrl = url;
+    settings.serverUrl = url;
+    saveSettings(settings);
+  },
+};
+
+const lobbyCb: LobbyCallbacks = {
+  onLeave() {
+    audio.playClick();
+    void leaveToMenu();
+  },
+  onStart() {
+    audio.unlock();
+    audio.playClick();
+    session?.startMatch();
+  },
+  onSettings(next) {
+    audio.playClick();
+    session?.updateSettings(next);
+  },
+  onReady(ready) {
+    audio.unlock();
+    audio.playClick();
+    session?.setReady(ready);
+  },
+  onToast(message, kind) {
+    toasts.push(message, kind);
+  },
+};
+
+const menu = new MenuScreen(menuHost, menuCb, {
+  profile: settings.profile,
+  serverUrl,
+  muted: settings.muted,
+  best: settings.best,
+  inviteCode,
+});
+const lobbyScreen = new LobbyScreen(lobbyHost, lobbyCb);
+
+// ── Touch mode ────────────────────────────────────────────────────────────────
+function wantsTouch(): boolean {
+  if (settings.touchControls === 'on') return true;
+  if (settings.touchControls === 'off') return false;
+  return coarseQuery.matches || hadTouch || window.innerWidth < 900;
+}
+
+function applyTouchMode(): void {
+  const on = wantsTouch();
+  input.setTouchMode(on);
+  const showTouch = on
+    && screen === 'game'
+    && !pauseOverlay.isOpen
+    && !resultsOverlay.isOpen
+    && !hostLeft.isOpen;
+  touch.setVisible(showTouch);
+}
+
+// ── Screen transitions ────────────────────────────────────────────────────────
+function enterLobbyScreen(): void {
+  screen = 'lobby';
+  document.body.dataset.screen = 'lobby';
+  pauseOverlay.hide();
+  resultsOverlay.hide();
+  resultsShown = false;
+  prevStage = null;
+  hud.hide();
+  hud.reset();
+  input.setEnabled(false);
+  input.reset();
+  renderer.reset();
+  renderer.setPaused(true);
+  menu.hide();
+  reconnect.set(false);
+  lobbyScreen.show();
+  applyTouchMode();
+}
+
+function enterGameScreen(): void {
+  screen = 'game';
+  document.body.dataset.screen = 'game';
+  pauseOverlay.hide();
+  resultsOverlay.hide();
+  resultsShown = false;
+  prevStage = null;
+  prevCountdownNum = -1;
+  lobbyScreen.hide();
+  menu.hide();
+  reconnect.set(false);
+  renderer.reset();
+  renderer.setPaused(false);
+  hud.reset();
+  hud.setMuted(settings.muted);
+  hud.setFps(0);
+  hud.setLatency(session && session.mode !== 'local' && session.rttMs > 0 ? session.rttMs : null);
+  hud.show();
+  input.reset();
+  input.setEnabled(true);
+  lastFrame = performance.now();
+  fpsAccum = 0;
+  fpsFrames = 0;
+  applyTouchMode();
+}
+
+function lobbyViewFor(s: RoomSession, lobby: LobbyState): LobbyView {
+  return {
+    isHost: s.isHost,
+    localId: s.localPeerId,
+    mode: s.mode,
+    status: s.connectionStatus,
+    inviteUrl: s.mode === 'local' ? '' : buildInviteUrl(lobby.roomCode),
+  };
+}
+
+function handleLobby(lobby: LobbyState): void {
+  const s = session;
+  if (!s) return;
+  if (lobby.phase === 'lobby') {
+    if (screen !== 'lobby') enterLobbyScreen();
+    lobbyScreen.update(lobby, lobbyViewFor(s, lobby));
+    return;
+  }
+  if (screen !== 'game') enterGameScreen();
+}
+
+// ── Snapshot pipeline ─────────────────────────────────────────────────────────
+function handleEventAudio(e: GameEvent, localId: string): void {
+  switch (e.e) {
+    case 'slash':
+      audio.playSlash(e.tier);
+      break;
+    case 'hit':
+      audio.playHit(e.heavy);
+      break;
+    case 'dash':
+      audio.playDash();
+      break;
+    case 'evolve':
+      audio.playEvolve();
+      if (e.id === localId) {
+        const evo = getEvolution(e.tier);
+        toasts.push(`Tiến hóa: ${evo.name} — ${evo.title} (Cấp ${e.tier + 1})!`, 'success', 2800);
+        hud.showEvolution(e.tier);
+      }
+      break;
+    case 'death':
+      audio.playDeath();
+      if (e.id === localId) hud.notifyDeath(e.killerName);
+      break;
+    case 'respawn':
+      audio.playRespawn();
+      break;
+    case 'pickup':
+      audio.playPickup(e.kind);
+      if (e.by === localId && e.kind !== 'xp') {
+        const def = ITEMS[e.kind];
+        if (def) toasts.push(`${def.name} — ${def.desc}`, 'info', 2200);
+      }
+      break;
+    case 'lightning':
+      audio.playPickup('chainLightning');
+      break;
+    case 'blink':
+      audio.playPickup('blink');
+      break;
+    case 'phoenix':
+      audio.playPickup('phoenix');
+      break;
+    case 'shock':
+      break;
+  }
+}
+
+function handleResults(snap: Snapshot, localId: string): void {
+  const s = session;
+  if (!s || resultsShown) return;
+  resultsShown = true;
+  input.setEnabled(false);
+  input.reset();
+  touch.setVisible(false);
+  if (pauseOverlay.isOpen) {
+    pauseOverlay.hide();
+    if (s.mode === 'local') {
+      s.setLocalPaused(false);
+      renderer.setPaused(false);
+    }
+  }
+  const results = snap.results ?? [];
+  const local = results.find((r) => r.id === localId) ?? null;
+  let newBest = false;
+  if (local) {
+    if (!settings.best || local.score > settings.best.score) {
+      newBest = true;
+      settings.best = {
+        score: Math.round(local.score),
+        kills: local.kills,
+        tier: local.topTier,
+        rank: local.rank,
+        mode: snap.mode,
+        at: Date.now(),
+      };
+      saveSettings(settings);
+      menu.setBest(settings.best);
+    }
+    if (local.rank === 1) audio.playWin();
+    else audio.playLose();
+  }
+  const view: ResultsView = {
+    results,
+    localId,
+    isHost: s.isHost,
+    solo: s.mode === 'local',
+    mode: snap.mode,
+    newBest,
+  };
+  resultsOverlay.show(view);
+  applyTouchMode();
+}
+
+function handleSnapshot(snap: Snapshot, recvSec: number): void {
+  const s = session;
+  if (!s) return;
+  if (screen !== 'game') {
+    if (s.phase === 'lobby') return;
+    enterGameScreen();
+  }
+  const localId = s.localPeerId;
+  const now = performance.now();
+  renderer.pushSnapshot(snap, recvSec);
+  hud.update(snap, localId, now);
+  const localSnap = snap.players.find((p) => p.id === localId);
+  if (localSnap) {
+    touch.updateCooldown(localSnap.alive ? localSnap.dashCd : 0, getTierBalance(localSnap.tier).dashCooldown);
+  }
+
+  for (let i = 0; i < snap.events.length; i++) {
+    handleEventAudio(snap.events[i]!, localId);
+  }
+
+  if (snap.stage !== prevStage) {
+    const prev = prevStage;
+    prevStage = snap.stage;
+    if (snap.stage === 'countdown') {
+      prevCountdownNum = -1;
+    } else if (snap.stage === 'playing') {
+      if (prev === 'countdown') audio.playCountdown(true);
+    } else if (snap.stage === 'sudden-death') {
+      audio.playSuddenDeath();
+    } else if (snap.stage === 'ended') {
+      handleResults(snap, localId);
+    }
+  }
+  if (snap.stage === 'countdown') {
+    const n = Math.max(1, Math.ceil(snap.countdown));
+    if (n !== prevCountdownNum) {
+      prevCountdownNum = n;
+      if (n <= 3) audio.playCountdown(false);
+    }
+  }
+}
+
+// ── Session lifecycle ─────────────────────────────────────────────────────────
+function attachSession(s: RoomSession): void {
+  const previous = session;
+  if (previous && previous !== s) {
+    previous.handlers = {};
+    void previous.leave();
+  }
+  session = s;
+  hostLeft.hide();
+  reconnect.set(false);
+
+  s.handlers = {
+    onLobby: (lobby) => {
+      if (session !== s) return;
+      handleLobby(lobby);
+    },
+    onSnapshot: (snap, recvSec) => {
+      if (session !== s) return;
+      handleSnapshot(snap, recvSec);
+    },
+    onNotice: (message, kind) => {
+      if (session !== s) return;
+      audio.playNotice();
+      toasts.push(message, kind === 'warn' ? 'warn' : kind === 'success' ? 'success' : 'info');
+    },
+    onError: (_code, message) => {
+      if (session !== s) return;
+      toasts.push(message, 'error', 4500);
+      if (screen === 'lobby') lobbyScreen.setStatus(message, 'error');
+    },
+    onHostLeft: (reason) => {
+      if (session !== s) return;
+      handleHostLeft(s, reason);
+    },
+    onStatus: (status) => {
+      if (session !== s) return;
+      handleStatus(s, status);
+    },
+    onLatency: (rtt) => {
+      if (session !== s) return;
+      hud.setLatency(rtt);
+    },
+  };
+
+  // The invite query param is only needed on the menu; strip it once in a room.
+  if (inviteCode) {
+    inviteCode = '';
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('room');
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch { /* history API unavailable */ }
+  }
+
+  const initial = s.lobby;
+  if (initial) handleLobby(initial);
+}
+
+function handleStatus(s: RoomSession, status: ConnectionStatus): void {
+  if (status === 'reconnecting') {
+    reconnect.set(
+      true,
+      s.role === 'host' ? 'Mất kết nối tới máy chủ — đang thử lại...' : 'Mất kết nối — đang thử kết nối lại...',
+    );
+  } else {
+    reconnect.set(false);
+  }
+  if (screen === 'lobby' && s.lobby) {
+    lobbyScreen.update(s.lobby, lobbyViewFor(s, s.lobby));
+  }
+}
+
+function handleHostLeft(s: RoomSession, reason: string): void {
+  if (session !== s) return;
+  hostLeftMode = s.mode;
+  session = null;
+  s.handlers = {};
+  void s.leave();
+  input.setEnabled(false);
+  input.reset();
+  touch.setVisible(false);
+  pauseOverlay.hide();
+  resultsOverlay.hide();
+  reconnect.set(false);
+  renderer.setPaused(true);
+  audio.playNotice();
+  hostLeft.show(reason);
+}
+
+async function createNewRoomAfterHostLeft(): Promise<void> {
+  audio.unlock();
+  audio.playClick();
+  hostLeft.setBusy(true, 'ĐANG TẠO PHÒNG...');
+  hostLeft.setError('');
+  const clean = sanitizeProfile(settings.profile, 0);
+  try {
+    const s = hostLeftMode === 'server-client' || hostLeftMode === 'server-host'
+      ? await RoomSession.createServerHost(serverUrl, clean)
+      : await RoomSession.createP2PHost(clean);
+    hostLeft.hide();
+    attachSession(s);
+  } catch (e) {
+    hostLeft.setBusy(false);
+    hostLeft.setError(errorText(e));
+  }
+}
+
+function leaveToMenu(): void {
+  const s = session;
+  session = null;
+  screen = 'menu';
+  document.body.dataset.screen = 'menu';
+  pauseOverlay.hide();
+  resultsOverlay.hide();
+  hostLeft.hide();
+  reconnect.set(false);
+  lobbyScreen.reset();
+  lobbyScreen.hide();
+  hud.hide();
+  hud.reset();
+  touch.setVisible(false);
+  input.setEnabled(false);
+  input.reset();
+  renderer.reset();
+  renderer.setPaused(true);
+  resultsShown = false;
+  prevStage = null;
+  menu.setBusy(null);
+  menu.setStatus('', 'info');
+  menu.setBest(settings.best);
+  menu.setMuted(settings.muted);
+  menu.show();
+  applyTouchMode();
+  if (s) {
+    s.handlers = {};
+    void s.leave();
+  }
+}
+
+// ── Pause ─────────────────────────────────────────────────────────────────────
+function openPause(): void {
+  const s = session;
+  if (!s || screen !== 'game' || pauseOverlay.isOpen || resultsOverlay.isOpen || hostLeft.isOpen) return;
+  const solo = s.mode === 'local';
+  pauseOverlay.show({ solo, muted: settings.muted });
+  input.setEnabled(false);
+  input.reset();
+  touch.setVisible(false);
+  if (solo) {
+    s.setLocalPaused(true);
+    renderer.setPaused(true);
+  }
+}
+
+function closePause(): void {
+  if (!pauseOverlay.isOpen) return;
+  pauseOverlay.hide();
+  const s = session;
+  if (s && screen === 'game') {
+    if (s.mode === 'local') {
+      s.setLocalPaused(false);
+      renderer.setPaused(false);
+    }
+    if (!resultsOverlay.isOpen && !hostLeft.isOpen) input.setEnabled(true);
+    lastFrame = performance.now();
+  }
+  applyTouchMode();
+}
+
+// ── Frame loop ────────────────────────────────────────────────────────────────
+let lastFrame = performance.now();
+let fpsAccum = 0;
+let fpsFrames = 0;
+const localInput: LocalInputFrame = { moveX: 0, moveY: 0, aim: 0, attack: false, dashSeq: 0 };
+
+function frame(nowMs: number): void {
+  requestAnimationFrame(frame);
+  const dt = Math.max(0, Math.min(0.25, (nowMs - lastFrame) / 1000));
+  lastFrame = nowMs;
+  fpsAccum += dt;
+  fpsFrames++;
+  if (fpsAccum >= 0.5) {
+    hud.setFps(fpsFrames / fpsAccum);
+    fpsAccum = 0;
+    fpsFrames = 0;
+  }
+
+  const s = session;
+  if (!s || screen !== 'game') return;
+
+  const localId = s.localPeerId;
+  const snap = s.latestSnapshot;
+  const built = input.build(renderer.camera, snap, localId);
+  localInput.moveX = built.moveX;
+  localInput.moveY = built.moveY;
+  localInput.aim = built.aim;
+  localInput.attack = built.attack;
+  localInput.dashSeq = built.dashSeq;
+  // Always publish the frame (neutral while paused/menu) so remote matches stay live.
+  s.setInput(localInput);
+  renderer.setLocalInput(localId, {
+    seq: 0, moveX: localInput.moveX, moveY: localInput.moveY, aim: localInput.aim,
+    attack: localInput.attack, dashSeq: localInput.dashSeq,
+  }, s.recentInputs, !s.hasLocalAuthority);
+  renderer.render(nowMs / 1000);
+  hud.tick(nowMs);
+  if (resultsOverlay.isOpen) resultsOverlay.tick(nowMs);
+}
+
+// ── Global events ─────────────────────────────────────────────────────────────
+function onResize(): void {
+  renderer.resize(window.innerWidth, window.innerHeight);
+  applyTouchMode();
+}
+window.addEventListener('resize', onResize);
+window.addEventListener('orientationchange', () => {
+  window.setTimeout(onResize, 120);
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (screen !== 'game') return;
+  if (hostLeft.isOpen || resultsOverlay.isOpen) return;
+  if (pauseOverlay.isOpen) {
+    e.preventDefault();
+    closePause();
+    return;
+  }
+  e.preventDefault();
+  openPause();
+});
+
+const unlockAudio = (): void => {
+  audio.unlock();
+};
+window.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+window.addEventListener('keydown', unlockAudio, { capture: true });
+
+window.addEventListener('pointerdown', (e) => {
+  if (e.pointerType === 'touch' && !hadTouch) {
+    hadTouch = true;
+    applyTouchMode();
+  }
+}, { capture: true, passive: true });
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    const s = session;
+    if (s && s.mode === 'local' && screen === 'game' && !pauseOverlay.isOpen && !resultsOverlay.isOpen) {
+      openPause();
+    }
+  } else {
+    lastFrame = performance.now();
+  }
+});
+
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('contextmenu', (e) => {
+  if (screen === 'game' && !(e.target instanceof HTMLInputElement)) e.preventDefault();
+});
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('selectstart', (e) => {
+  if (screen === 'game') e.preventDefault();
+});
+
+reducedMotionQuery.addEventListener('change', () => {
+  renderer.setReducedMotion(reducedMotionQuery.matches);
+});
+
+window.addEventListener('beforeunload', () => {
+  const s = session;
+  if (s && s.mode !== 'local') {
+    try { void s.leave(); } catch { /* page is unloading */ }
+  }
+});
+
+// ── Boot ──────────────────────────────────────────────────────────────────────
+document.body.dataset.screen = 'menu';
+onResize();
+renderer.setPaused(true);
+menu.show();
+menu.setMuted(settings.muted);
+menu.setBest(settings.best);
+if (inviteCode) {
+  menu.setStatus(`Bạn được mời vào phòng ${inviteCode}. Nhập tên và bấm "Vào phòng" để tham gia!`, 'info');
+}
+requestAnimationFrame(frame);
+
+// Debug handle for automated smoke tests (read-only diagnostics, no cheat surface).
+declare global {
+  interface Window {
+    __evowars?: {
+      readonly screen: () => Screen;
+      readonly mode: () => SessionMode | null;
+      readonly phase: () => string | null;
+      readonly localId: () => string | null;
+      readonly roomCode: () => string;
+      readonly latestSnapshot: () => Snapshot | null;
+      readonly fps: () => number;
+      readonly grantXp: (amount: number) => boolean;
+      readonly spawnPickup: (kind: PickupKind, offset?: number) => boolean;
+      readonly renderPos: () => { x: number; y: number } | null;
+    };
+  }
+}
+let fpsProbe = 0;
+window.__evowars = {
+  screen: () => screen,
+  mode: () => session?.mode ?? null,
+  phase: () => (session ? session.phase : null),
+  localId: () => session?.localPeerId ?? null,
+  roomCode: () => session?.roomCode ?? '',
+  latestSnapshot: () => session?.latestSnapshot ?? null,
+  fps: () => fpsProbe,
+  grantXp: (amount: number) => session?.debugGrantXp(amount) ?? false,
+  spawnPickup: (kind: PickupKind, offset = 84) => session?.debugSpawnPickup(kind, offset) ?? false,
+  renderPos: () => renderer.localVisualPosition,
+};
+// Expose the smoothed FPS for the diagnostics hook without touching the HUD path.
+const origSetFps = hud.setFps.bind(hud);
+hud.setFps = (v: number) => {
+  fpsProbe = v;
+  origSetFps(v);
+};

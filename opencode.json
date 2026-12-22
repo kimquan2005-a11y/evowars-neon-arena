@@ -1,0 +1,36 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "instructions": [
+    "AGENTS.md",
+    ".opencode/skills/game-art-2d/SKILL.md",
+    ".opencode/skills/game-networking/SKILL.md",
+    ".opencode/skills/game-balance/SKILL.md",
+    ".opencode/skills/mobile-ux/SKILL.md"
+  ],
+  "mcp": {
+    "servers": {
+      "playwright": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": ["npx", "-y", "@playwright/mcp@latest"]
+      },
+      "filesystem": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": ["npx", "-y", "@modelcontextprotocol/server-filesystem", "."],
+        "cwd": "."
+      },
+      "git": {
+        "type": "local",
+        "protocol": "legacy",
+        "command": ["npx", "-y", "@cyanheads/git-mcp-server"],
+        "cwd": ".",
+        "environment": {
+          "GIT_BASE_DIR": ".",
+          "MCP_TRANSPORT_TYPE": "stdio",
+          "MCP_LOG_LEVEL": "error"
+        }
+      }
+    }
+  }
+}

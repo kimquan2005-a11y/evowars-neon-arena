@@ -1,0 +1,25 @@
+{
+  "name": "evowars-neon-arena",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "EvoWars.io-inspired 2D neon fantasy evolution arena with WebRTC P2P rooms and an optional authoritative Node.js server.",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "typecheck": "tsc --noEmit",
+    "server:install": "npm --prefix server install",
+    "server:dev": "npm --prefix server run dev",
+    "server:start": "npm --prefix server run start"
+  },
+  "dependencies": {
+    "peerjs": "^1.5.5",
+    "socket.io-client": "^4.8.4"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8"
+  }
+}

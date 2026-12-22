@@ -1,0 +1,100 @@
+# EvoWars: Neon Arena — Dark Neon Fantasy 2D Online
+
+Game web 2D top-down multiplayer (lấy cảm hứng EvoWars.io): bạn điều khiển một sinh linh chibi trong đấu trường Dark Neon Fantasy, chém bot/đối thủ để lấy XP, **tiến hóa qua 12 cấp** với ngoại hình và sức mạnh thay đổi rõ rệt, nhặt **20 loại vật phẩm/buff** và leo leaderboard. Chơi **online real-time qua WebRTC P2P** (không cần backend) hoặc qua server Node + Socket.io tùy chọn; build tĩnh deploy lên GitHub Pages, chơi được trên PC lẫn điện thoại.
+
+**Chơi ngay:** https://kimquan2005-a11y.github.io/evowars-neon-arena/
+
+> Hợp đồng kỹ thuật đầy đủ: [`AGENTS.md`](./AGENTS.md). Kiến trúc triển khai: [`ARCHITECTURE.md`](./ARCHITECTURE.md). Trạng thái hiện tại: [`PROJECT_STATE.md`](./PROJECT_STATE.md).
+
+## Tính năng nổi bật
+
+- **12 cấp tiến hóa procedural** (Wisp → Cosmic Devourer): silhouette chibi, giáp, cánh, sừng, hào quang, vòng nhật thực/tinh vân và vũ khí đổi theo cấp; camera zoom nhẹ theo cấp.
+- **20 vật phẩm/buff**: Ngọc XP, Ngọc Cầu Vồng, Bình Máu, Khiên Neon, Cuồng Nộ, Giày Gió, Lưỡi Kiếm Khổng Lồ, Lưỡi Hái Tử Thần, Băng Phong, Hỏa Ngục, Xích Lôi, Hố Đen Mini, Phân Thân Bóng Tối, Nam Châm Vũ Trụ, Đồng Hồ Cát, Bom Tân Tinh, Lông Phượng Hoàng, Áo Choàng Bóng Đêm, Cổng Dịch Chuyển, Kiếm Vệ Tinh — đồng bộ qua snapshot/event, hiển thị chip buff trên HUD.
+- **Online P2P Host-Authoritative**: tạo phòng nhận mã 5 ký tự, chia sẻ mã hoặc link mời `?room=CODE`; host mô phỏng toàn bộ gameplay 30 Hz, client chỉ gửi input và nhận snapshot 15 Hz.
+- **Chuyển động mượt**: dự đoán cục bộ + đối chiếu theo `ack` (replay input chưa được xác nhận), nội suy remote theo tick clock, offset hiệu chỉnh tắt dần không giật lùi, camera follow + look-ahead theo vận tốc.
+- **Bot AI** (DODGE / FLEE / ATTACK / SEEK / FARM) đi qua cùng pipeline input với người chơi; solo mặc định 5 bot.
+- **Vòng đời trận**: `LOBBY → COUNTDOWN → PLAYING → SUDDEN_DEATH → RESULTS → LOBBY`, respawn 3 s (mất 25% XP), thắng sớm khi đủ kill target.
+- **Mobile UX**: virtual joystick động nửa trái, nút Chém (giữ để chém liên tục) + Dash có vòng cooldown, HUD responsive an toàn tai thỏ, chống cuộn/zoom.
+- **Âm thanh Web Audio** procedural (SFX + nhạc nền nhẹ), mute, cài đặt lưu `localStorage`.
+- **Hiệu năng**: Canvas 2D thuần, object pool cho particle/slash/afterimage/damage number, glow sprite pre-render, ngân sách hạt ≤ 600 desktop / ≤ 250 mobile, DPR ≤ 2, tạm dừng khi ẩn tab.
+
+## Điều khiển
+
+| Hành động | PC | Mobile |
+| --- | --- | --- |
+| Di chuyển | `WASD` hoặc phím mũi tên | Giữ & kéo joystick nửa trái |
+| Ngắm / chém | Chuột hướng + click/giữ chuột trái | Nút **Chém** (giữ để chém liên tục, tự ngắm theo joystick/đối thủ gần nhất) |
+| Lướt (dash) | `Space` / `Shift` | Nút **Lướt** (vòng cooldown) |
+| Tạm dừng / menu | `Esc` | Nút menu góc trên-phải |
+
+## Chạy local
+
+Yêu cầu **Node.js ≥ 20.19** và npm.
+
+```bash
+npm install
+npm run dev       # http://localhost:5173
+npm run build     # tsc && vite build → dist/
+npm run preview   # http://localhost:4173
+npm run typecheck # tsc --noEmit
+```
+
+Windows/PowerShell: nếu `npm` bị chặn bởi execution policy, dùng `npm.cmd` / `npx.cmd`.
+
+### Chơi online thử trên máy
+
+1. `npm run dev` rồi mở `http://localhost:5173` ở tab A → **Tạo phòng** → nhận mã 5 ký tự (hoặc bấm sao chép link mời).
+2. Mở tab B (có thể dùng cửa sổ ẩn danh) → nhập mã hoặc mở link `/?room=CODE` → **Vào phòng**.
+3. Trong lobby: chọn chế độ, số bot, thời lượng; người chơi bấm **Sẵn sàng**; host bấm **Bắt đầu**.
+
+> P2P dùng PeerJS broker công khai + STUN Google/Cloudflare. Một số mạng NAT đối xứng cần TURN: cấu hình `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` khi build, hoặc dùng chế độ server bên dưới.
+
+## Kiểm thử
+
+```bash
+node tests/smoke.mjs solo     # 12/12 PASS — lobby, vào trận, di chuyển, dash, pause, respawn, results, chơi lại, console sạch
+node tests/smoke.mjs mobile   # 22/22 PASS — 390×844 + 844×390, joystick đa điểm, nút chém/dash, HUD không chồng lấn
+node tests/smoke.mjs p2p      # 12/12 PASS — 2 context PeerJS thật: tạo phòng, link mời, lobby, đồng bộ input/snapshot, host rời phòng
+```
+
+(Dev server cần chạy trước ở `http://localhost:5173`. Kết quả đo bằng Playwright headless Chromium — môi trường headless dùng SwiftShader nên FPS chỉ mang tính tham khảo.)
+
+## Server Socket.io tùy chọn
+
+```bash
+npm run server:install
+npm run server:dev      # hoặc npm run server:start — mặc định cổng 8080, có /health
+```
+
+Sau đó trong game mở **Cài đặt → Server URL** nhập URL server (hoặc đặt `VITE_SERVER_URL` khi build). Server tái sử dụng đúng `RoomAuthority` của chế độ P2P và có `transferHost` khi host rời phòng.
+
+## Deploy GitHub Pages
+
+- `vite.config.ts` đặt `base: './'` nên `dist/` chạy được ở `https://<user>.github.io/<repo>/`.
+- Workflow `.github/workflows/deploy.yml` tự build và deploy khi push lên `main` (cần bật **Settings → Pages → Source: GitHub Actions**).
+- Fallback thủ công: build rồi đẩy `dist/` lên nhánh `gh-pages` và bật Pages từ nhánh đó.
+
+## Cấu trúc thư mục
+
+```text
+src/
+├── main.ts        # composition root: khởi tạo game, nối UI/session/renderer/audio
+├── core/          # logic thuần: simulation, RoomAuthority, Bot, prediction, Camera, collision, GameLoop
+├── render/        # Canvas 2D procedural: drawPlayer, drawWeapon, itemIcons, VfxSystem, Arena, MatchRenderer
+├── network/       # NetworkAdapter, RoomSession, protocol, PeerJS/Socket.io adapters, roomCode, ice
+├── ui/            # MenuScreen, LobbyScreen, Hud, TouchControls, InputController, Overlays, settings
+├── audio/         # AudioEngine (Web Audio synth SFX + BGM)
+├── shared/        # balance.ts (12 cấp), items.ts (20 vật phẩm), types, constants, evolution, protocol, rng
+└── styles/        # CSS theo lớp: base, menu, lobby, hud, overlays, touch, responsive
+server/            # (tùy chọn) Node + Socket.io authoritative server
+tests/             # smoke.mjs (Playwright: solo | mobile | p2p)
+.github/           # workflow deploy GitHub Pages
+docs/              # ghi chú cấu hình OpenCode
+```
+
+## Tài liệu thêm
+
+- [`AGENTS.md`](./AGENTS.md) — hợp đồng kỹ thuật, lộ trình, tiêu chí hoàn thành.
+- [`ARCHITECTURE.md`](./ARCHITECTURE.md) — kiến trúc module, giao thức, luồng dữ liệu & chuyển động.
+- [`PROJECT_STATE.md`](./PROJECT_STATE.md) — trạng thái giai đoạn, kết quả kiểm thử, việc tiếp theo.
+- [`docs/OPENCODE-SETUP.md`](./docs/OPENCODE-SETUP.md) — cấu hình OpenCode, skill, lệnh tái sử dụng.

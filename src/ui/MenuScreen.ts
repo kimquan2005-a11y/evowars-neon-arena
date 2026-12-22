@@ -1,0 +1,641 @@
+import {
+  AURA_PRESETS, COLOR_PRESETS, DEFAULT_PROFILE, GAME_SUBTITLE, GAME_TITLE,
+  isValidRoomCode, sanitizeRoomCode,
+} from '../shared/constants';
+import { EVOLUTIONS } from '../shared/evolution';
+import type { PlayerProfile } from '../shared/types';
+import type { BestScore } from './settings';
+import { button, el, setText, show, svgIcon } from './dom';
+
+export interface MenuCallbacks {
+  onSolo(profile: PlayerProfile): void;
+  onCreate(profile: PlayerProfile, serverUrl: string): Promise<void>;
+  onJoin(profile: PlayerProfile, code: string, serverUrl: string): Promise<void>;
+  onProfileChange(profile: PlayerProfile): void;
+  onMuteToggle(): void;
+  onServerUrlChange(serverUrl: string): void;
+}
+
+export interface MenuInit {
+  profile: PlayerProfile;
+  serverUrl: string;
+  muted: boolean;
+  best: BestScore | null;
+  inviteCode: string;
+}
+
+type StatusKind = 'info' | 'error' | 'success';
+
+const CODE_STRIP_RE = /[^A-HJ-NP-Z2-9]/g;
+
+const ICON_PLAY = ['M11 7 L25 16 L11 25 Z'];
+const ICON_USERS = ['M11 14 A4 4 0 1 0 11 6 A4 4 0 1 0 11 14', 'M4 26 C4 20 7 17 11 17 C15 17 18 20 18 26', 'M22 15 A3 3 0 1 0 22 9 A3 3 0 1 0 22 15', 'M19 26 C19 21 21 19 24 19 C27 19 29 21 29 26'];
+const ICON_LOGIN = ['M16 6 V18', 'M10 12 L16 18 L22 12', 'M6 22 V26 H26 V22'];
+const ICON_SPEAKER = ['M5 12 H10 L16 7 V25 L10 20 H5 Z'];
+const ICON_WAVE = ['M20 11 C 22.5 13.5, 22.5 18.5, 20 21', 'M23.5 8 C 28 13, 28 19, 23.5 24'];
+const ICON_MUTE = ['M19 12 L27 20', 'M27 12 L19 20'];
+const ICON_TROPHY = ['M9 6 H23 V13 A7 7 0 0 1 9 13 Z', 'M9 8 H5 V11 C5 14 7 15 9 15', 'M23 8 H27 V11 C27 14 25 15 23 15', 'M16 20 V26', 'M11 26 H21'];
+
+/**
+ * Main menu: profile customization (name / color / aura), Solo + Bot, online
+ * room create/join, invite link handling, optional Socket.io server URL, mute
+ * and persisted best score.
+ */
+export class MenuScreen {
+  readonly root: HTMLDivElement;
+  private readonly cb: MenuCallbacks;
+
+  private readonly profile: PlayerProfile;
+  private serverUrl: string;
+  private muted: boolean;
+  private inviteCode: string;
+  private busy = false;
+
+  // Profile UI
+  private readonly nameInput: HTMLInputElement;
+  private readonly orb: HTMLDivElement;
+  private readonly orbName: HTMLDivElement;
+  private readonly colorBtns = new Map<string, HTMLButtonElement>();
+  private readonly auraBtns = new Map<string, HTMLButtonElement>();
+  private readonly colorLabel: HTMLSpanElement;
+  private readonly auraLabel: HTMLSpanElement;
+
+  // Play UI
+  private readonly soloBtn: HTMLButtonElement;
+  private readonly createBtn: HTMLButtonElement;
+  private readonly joinBtn: HTMLButtonElement;
+  private readonly createSub: HTMLSpanElement;
+  private readonly codeInput: HTMLInputElement;
+  private readonly inviteBanner: HTMLDivElement;
+  private readonly inviteText: HTMLSpanElement;
+  private readonly inviteGoBtn: HTMLButtonElement;
+  private readonly serverDetails: HTMLDetailsElement;
+  private readonly serverInput: HTMLInputElement;
+  private readonly serverHint: HTMLDivElement;
+  private readonly statusEl: HTMLDivElement;
+  private readonly bestEl: HTMLDivElement;
+  private readonly bestText: HTMLSpanElement;
+  private readonly muteBtn: HTMLButtonElement;
+  private readonly muteLabel: HTMLSpanElement;
+
+  private statusHideTimer: number | null = null;
+
+  constructor(host: HTMLElement, cb: MenuCallbacks, init: MenuInit) {
+    this.cb = cb;
+    this.profile = { ...init.profile };
+    this.serverUrl = init.serverUrl;
+    this.muted = init.muted;
+    this.inviteCode = init.inviteCode;
+
+    this.root = el('div', 'menu-screen screen');
+    this.root.id = 'menu-screen';
+
+    // ── Animated backdrop ─────────────────────────────────────────────────────
+    const bg = el('div', 'menu-bg');
+    bg.setAttribute('aria-hidden', 'true');
+    bg.appendChild(el('div', 'menu-blob blob-a'));
+    bg.appendChild(el('div', 'menu-blob blob-b'));
+    bg.appendChild(el('div', 'menu-blob blob-c'));
+    bg.appendChild(el('div', 'menu-grid'));
+    const ringWrap = el('div', 'menu-rings');
+    ringWrap.appendChild(el('i', 'ring ring-1'));
+    ringWrap.appendChild(el('i', 'ring ring-2'));
+    ringWrap.appendChild(el('i', 'ring ring-3'));
+    bg.appendChild(ringWrap);
+    this.root.appendChild(bg);
+
+    const wrap = el('div', 'menu-wrap');
+
+    // ── Hero column ───────────────────────────────────────────────────────────
+    const hero = el('header', 'menu-hero');
+    const kicker = el('div', 'hero-kicker');
+    kicker.appendChild(el('span', 'kicker-dot'));
+    kicker.appendChild(el('span', '', 'ĐẤU TRƯỜNG 2D ONLINE · DARK NEON FANTASY'));
+    hero.appendChild(kicker);
+
+    const logo = el('h1', 'logo');
+    logo.setAttribute('aria-label', `${GAME_TITLE} ${GAME_SUBTITLE}`);
+    const logoMain = el('span', 'logo-main', GAME_TITLE);
+    const logoSub = el('span', 'logo-sub', GAME_SUBTITLE);
+    logo.appendChild(logoMain);
+    logo.appendChild(logoSub);
+    hero.appendChild(logo);
+
+    const tagline = el(
+      'p', 'tagline',
+      'Hóa thân thành sinh linh neon, săn XP, tiến hóa qua 12 cấp hình thái và thống trị đấu trường vực tối.',
+    );
+    hero.appendChild(tagline);
+
+    const chips = el('div', 'hero-chips');
+    for (const [tone, text] of [
+      ['cyan', '12 cấp tiến hóa'],
+      ['magenta', 'Bot AI thông minh'],
+      ['violet', 'Online P2P không cần server'],
+      ['ember', 'Chơi tốt trên điện thoại'],
+    ] as const) {
+      const chip = el('span', `hero-chip tone-${tone}`);
+      chip.appendChild(el('i', 'chip-dot'));
+      chip.appendChild(el('span', '', text));
+      chips.appendChild(chip);
+    }
+    hero.appendChild(chips);
+
+    const evoStrip = el('div', 'evo-strip');
+    const evoHead = el('div', 'evo-strip-head');
+    evoHead.appendChild(el('span', 'evo-strip-title', 'HÀNH TRÌNH TIẾN HÓA'));
+    evoHead.appendChild(el('span', 'evo-strip-sub', 'Imp → Neon God'));
+    evoStrip.appendChild(evoHead);
+    const evoList = el('ol', 'evo-list');
+    EVOLUTIONS.forEach((evo) => {
+      const li = el('li', 'evo-item');
+      li.style.setProperty('--tier', evo.primary);
+      li.title = `${evolutionLabel(evo.index)} · ${evo.name} — ${evo.title}`;
+      const dot = el('i', 'evo-dot');
+      li.appendChild(dot);
+      li.appendChild(el('span', 'evo-num', String(evo.index + 1)));
+      evoList.appendChild(li);
+    });
+    evoStrip.appendChild(evoList);
+    const evoFoot = el('div', 'evo-strip-foot');
+    evoFoot.appendChild(el('span', 'evo-foot-name', 'Imp'));
+    evoFoot.appendChild(el('span', 'evo-foot-arrow', 'tiến hóa khi hạ đối thủ & ăn tinh tú XP'));
+    evoFoot.appendChild(el('span', 'evo-foot-name end', 'Neon God'));
+    evoStrip.appendChild(evoFoot);
+    hero.appendChild(evoStrip);
+
+    wrap.appendChild(hero);
+
+    // ── Panels column ─────────────────────────────────────────────────────────
+    const panels = el('div', 'menu-panels');
+
+    // Profile panel
+    const profilePanel = el('section', 'panel profile-panel');
+    profilePanel.setAttribute('aria-label', 'Hồ sơ chiến binh');
+    const pHead = el('div', 'panel-head');
+    pHead.appendChild(el('h2', 'panel-title', 'HỒ SƠ CHIẾN BINH'));
+    pHead.appendChild(el('span', 'panel-tag', 'Lưu tự động'));
+    profilePanel.appendChild(pHead);
+
+    const preview = el('div', 'profile-preview');
+    this.orb = el('div', 'preview-orb');
+    this.orb.appendChild(el('i', 'preview-orb-core'));
+    preview.appendChild(this.orb);
+    const previewText = el('div', 'preview-text');
+    this.orbName = el('div', 'preview-name', '');
+    previewText.appendChild(this.orbName);
+    previewText.appendChild(el('div', 'preview-sub', 'Sẵn sàng tiến hóa · Cấp 1 · Imp'));
+    preview.appendChild(previewText);
+    profilePanel.appendChild(preview);
+
+    const nameField = el('label', 'field');
+    nameField.appendChild(el('span', 'field-label', 'Tên hiển thị'));
+    this.nameInput = el('input', 'input') as HTMLInputElement;
+    this.nameInput.type = 'text';
+    this.nameInput.maxLength = 16;
+    this.nameInput.autocomplete = 'off';
+    this.nameInput.spellcheck = false;
+    this.nameInput.placeholder = DEFAULT_PROFILE.name;
+    this.nameInput.setAttribute('aria-label', 'Tên hiển thị');
+    this.nameInput.value = this.profile.name;
+    nameField.appendChild(this.nameInput);
+    profilePanel.appendChild(nameField);
+
+    const colorBlock = el('div', 'field');
+    const colorHead = el('div', 'field-row');
+    colorHead.appendChild(el('span', 'field-label', 'Màu cơ thể'));
+    this.colorLabel = el('span', 'field-value', '');
+    colorHead.appendChild(this.colorLabel);
+    colorBlock.appendChild(colorHead);
+    const colorRow = el('div', 'swatch-row');
+    for (const preset of COLOR_PRESETS) {
+      const b = el('button', 'swatch') as HTMLButtonElement;
+      b.type = 'button';
+      b.style.setProperty('--c', preset.hex);
+      b.setAttribute('aria-label', `Màu ${preset.label}`);
+      b.title = preset.label;
+      b.addEventListener('click', () => {
+        this.setColor(preset.hex);
+        this.cb.onProfileChange({ ...this.profile });
+      });
+      this.colorBtns.set(preset.hex, b);
+      colorRow.appendChild(b);
+    }
+    colorBlock.appendChild(colorRow);
+    profilePanel.appendChild(colorBlock);
+
+    const auraBlock = el('div', 'field');
+    const auraHead = el('div', 'field-row');
+    auraHead.appendChild(el('span', 'field-label', 'Hào quang'));
+    this.auraLabel = el('span', 'field-value', '');
+    auraHead.appendChild(this.auraLabel);
+    auraBlock.appendChild(auraHead);
+    const auraRow = el('div', 'swatch-row swatch-row-aura');
+    for (const preset of AURA_PRESETS) {
+      const b = el('button', 'swatch swatch-aura') as HTMLButtonElement;
+      b.type = 'button';
+      b.style.setProperty('--c', preset.hex);
+      b.setAttribute('aria-label', `Hào quang ${preset.label}`);
+      b.title = preset.label;
+      b.addEventListener('click', () => {
+        this.profile.aura = preset.hex;
+        this.syncProfileUi();
+        this.cb.onProfileChange({ ...this.profile });
+      });
+      this.auraBtns.set(preset.hex, b);
+      auraRow.appendChild(b);
+    }
+    auraBlock.appendChild(auraRow);
+    profilePanel.appendChild(auraBlock);
+    panels.appendChild(profilePanel);
+
+    // Play panel
+    const playPanel = el('section', 'panel play-panel');
+    playPanel.setAttribute('aria-label', 'Bắt đầu trò chơi');
+    const gHead = el('div', 'panel-head');
+    gHead.appendChild(el('h2', 'panel-title', 'BẮT ĐẦU HÀNH TRÌNH'));
+    gHead.appendChild(el('span', 'panel-tag', 'Chọn chế độ'));
+    playPanel.appendChild(gHead);
+
+    // Invite banner
+    this.inviteBanner = el('div', 'invite-banner hidden');
+    this.inviteBanner.setAttribute('role', 'status');
+    const inviteIcon = el('span', 'invite-icon');
+    inviteIcon.appendChild(svgIcon(ICON_USERS, '0 0 32 32', 2.4));
+    this.inviteBanner.appendChild(inviteIcon);
+    this.inviteText = el('span', 'invite-text', '');
+    this.inviteBanner.appendChild(this.inviteText);
+    this.inviteGoBtn = button('btn btn-small btn-invite', 'Vào phòng ngay', () => {
+      void this.doJoin();
+    });
+    this.inviteBanner.appendChild(this.inviteGoBtn);
+    playPanel.appendChild(this.inviteBanner);
+
+    // Solo button
+    this.soloBtn = button('btn btn-primary btn-play-solo', '', () => {
+      if (this.busy) return;
+      try {
+        this.cb.onSolo({ ...this.profile });
+      } catch (e) {
+        this.setStatus(e instanceof Error ? e.message : 'Không thể bắt đầu chế độ solo.', 'error');
+      }
+    });
+    const soloIcon = el('span', 'btn-play-icon');
+    soloIcon.appendChild(svgIcon(ICON_PLAY, '0 0 32 32', 2.4));
+    this.soloBtn.appendChild(soloIcon);
+    const soloText = el('span', 'btn-play-text');
+    soloText.appendChild(el('span', 'btn-play-title', 'Chơi nhanh (Solo + Bot)'));
+    soloText.appendChild(el('span', 'btn-play-sub', 'Vào ngay · tùy chỉnh chế độ, số bot & thời lượng ở phòng chờ'));
+    this.soloBtn.appendChild(soloText);
+    playPanel.appendChild(this.soloBtn);
+
+    // Online create + join
+    const onlineGrid = el('div', 'online-grid');
+    this.createBtn = button('btn btn-secondary btn-create', '', () => {
+      void this.doCreate();
+    });
+    const createIcon = el('span', 'btn-line-icon');
+    createIcon.appendChild(svgIcon(ICON_USERS, '0 0 32 32', 2.4));
+    const createText = el('span', 'btn-line-text');
+    createText.appendChild(el('span', 'btn-line-title', 'Tạo phòng Online'));
+    this.createSub = el('span', 'btn-line-sub', 'P2P · nhận mã 5 ký tự & link mời');
+    createText.appendChild(this.createSub);
+    this.createBtn.appendChild(createIcon);
+    this.createBtn.appendChild(createText);
+    onlineGrid.appendChild(this.createBtn);
+
+    const joinRow = el('div', 'join-row');
+    this.codeInput = el('input', 'input code-input') as HTMLInputElement;
+    this.codeInput.type = 'text';
+    this.codeInput.inputMode = 'text';
+    this.codeInput.maxLength = 5;
+    this.codeInput.autocomplete = 'off';
+    this.codeInput.autocapitalize = 'characters';
+    this.codeInput.spellcheck = false;
+    this.codeInput.placeholder = 'MÃ PHÒNG';
+    this.codeInput.setAttribute('aria-label', 'Mã phòng 5 ký tự');
+    joinRow.appendChild(this.codeInput);
+    this.joinBtn = button('btn btn-secondary btn-join', '', () => {
+      void this.doJoin();
+    });
+    this.joinBtn.appendChild(svgIcon(ICON_LOGIN, '0 0 32 32', 2.6));
+    this.joinBtn.appendChild(el('span', '', 'Vào phòng'));
+    joinRow.appendChild(this.joinBtn);
+    onlineGrid.appendChild(joinRow);
+    playPanel.appendChild(onlineGrid);
+
+    // Join code input behavior
+    this.codeInput.addEventListener('input', () => {
+      const clean = sanitizeRoomCode(this.codeInput.value);
+      const stripped = clean.replace(CODE_STRIP_RE, '').slice(0, 5);
+      if (this.codeInput.value !== stripped) this.codeInput.value = stripped;
+      this.refreshJoinEnabled();
+    });
+    this.codeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        void this.doJoin();
+      }
+    });
+
+    // Optional Socket.io server
+    this.serverDetails = el('details', 'server-details') as HTMLDetailsElement;
+    if (this.serverUrl) this.serverDetails.open = true;
+    const sum = el('summary', 'server-summary', 'Máy chủ riêng (Socket.io) — tùy chọn');
+    this.serverDetails.appendChild(sum);
+    const serverBody = el('div', 'server-body');
+    this.serverInput = el('input', 'input') as HTMLInputElement;
+    this.serverInput.type = 'url';
+    this.serverInput.inputMode = 'url';
+    this.serverInput.autocomplete = 'off';
+    this.serverInput.spellcheck = false;
+    this.serverInput.placeholder = 'https://your-server.onrender.com';
+    this.serverInput.setAttribute('aria-label', 'Địa chỉ máy chủ Socket.io tùy chọn');
+    this.serverInput.value = this.serverUrl;
+    serverBody.appendChild(this.serverInput);
+    this.serverHint = el(
+      'div', 'server-hint',
+      'Để trống: tạo/vào phòng qua WebRTC P2P (mặc định, không cần backend). Nhập URL máy chủ Socket.io để dùng chế độ máy chủ riêng.',
+    );
+    serverBody.appendChild(this.serverHint);
+    this.serverDetails.appendChild(serverBody);
+    playPanel.appendChild(this.serverDetails);
+
+    this.serverInput.addEventListener('change', () => {
+      const url = this.serverInput.value.trim().replace(/\/+$/, '');
+      this.serverUrl = url;
+      this.serverInput.value = url;
+      this.cb.onServerUrlChange(url);
+      this.refreshServerUi();
+    });
+    this.serverInput.addEventListener('input', () => {
+      const url = this.serverInput.value.trim().replace(/\/+$/, '');
+      if (url === this.serverUrl) return;
+      this.serverUrl = url;
+      this.cb.onServerUrlChange(url);
+      this.refreshServerUi();
+    });
+
+    // Status line
+    this.statusEl = el('div', 'menu-status');
+    this.statusEl.setAttribute('role', 'status');
+    this.statusEl.setAttribute('aria-live', 'polite');
+    playPanel.appendChild(this.statusEl);
+
+    // Best score
+    this.bestEl = el('div', 'best-chip hidden');
+    const bestIcon = el('span', 'best-icon');
+    bestIcon.appendChild(svgIcon(ICON_TROPHY, '0 0 32 32', 2.2));
+    this.bestEl.appendChild(bestIcon);
+    this.bestText = el('span', 'best-text', '');
+    this.bestEl.appendChild(this.bestText);
+    this.bestEl.appendChild(el('span', 'best-tag', 'KỶ LỤC CỦA BẠN'));
+    playPanel.appendChild(this.bestEl);
+
+    // Footer utilities: mute + controls help
+    const utilRow = el('div', 'menu-util-row');
+    this.muteBtn = button('btn btn-ghost btn-mute', '', () => {
+      this.cb.onMuteToggle();
+    }, { ariaLabel: 'Bật/tắt âm thanh' });
+    const muteIconOn = el('span', 'mute-icon mute-on');
+    muteIconOn.appendChild(svgIcon([...ICON_SPEAKER, ...ICON_WAVE], '0 0 32 32', 2.4));
+    const muteIconOff = el('span', 'mute-icon mute-off');
+    muteIconOff.appendChild(svgIcon([...ICON_SPEAKER, ...ICON_MUTE], '0 0 32 32', 2.4));
+    this.muteBtn.appendChild(muteIconOn);
+    this.muteBtn.appendChild(muteIconOff);
+    this.muteLabel = el('span', 'mute-label', '');
+    this.muteBtn.appendChild(this.muteLabel);
+    utilRow.appendChild(this.muteBtn);
+
+    const help = el('details', 'controls-help');
+    help.appendChild(el('summary', 'controls-summary', 'Điều khiển & luật chơi'));
+    const helpBody = el('div', 'controls-body');
+    const pcList = el('ul', 'controls-list');
+    for (const line of [
+      'PC: WASD / phím mũi tên để di chuyển',
+      'Chuột: ngắm hướng · giữ chuột trái để chém liên tục',
+      'Space / Shift: lướt (dash) bất tử tức thời',
+      'Esc: mở menu (tạm dừng ở chế độ Solo)',
+    ]) pcList.appendChild(el('li', '', line));
+    const mobList = el('ul', 'controls-list');
+    for (const line of [
+      'Mobile: joystick nửa trái để di chuyển (ngón cái trái)',
+      'Giữ nút CHÉM bên phải để vung vũ khí liên tục',
+      'Nhấn LƯỚT để lướt theo hướng joystick',
+    ]) mobList.appendChild(el('li', '', line));
+    helpBody.appendChild(el('div', 'controls-sub', 'Máy tính'));
+    helpBody.appendChild(pcList);
+    helpBody.appendChild(el('div', 'controls-sub', 'Điện thoại / máy tính bảng'));
+    helpBody.appendChild(mobList);
+    const rules = el('p', 'controls-note', 'Hạ đối thủ nhận XP + combo, ăn tinh tú XP để tiến hóa. Hết giờ bước vào Sudden Death: vòng an toàn co lại, XP ×2. Chạm 15 kill hoặc dẫn đầu khi kết thúc để chiến thắng.');
+    helpBody.appendChild(rules);
+    help.appendChild(helpBody);
+    utilRow.appendChild(help);
+    playPanel.appendChild(utilRow);
+
+    panels.appendChild(playPanel);
+    wrap.appendChild(panels);
+    this.root.appendChild(wrap);
+    host.appendChild(this.root);
+
+    // Bind profile inputs
+    this.nameInput.addEventListener('input', () => {
+      this.profile.name = this.nameInput.value.slice(0, 16);
+      this.syncProfileUi();
+      // Emit only the sanitized copy; raw input stays in the field until blur.
+      this.cb.onProfileChange({ ...this.profile, name: this.effectiveName() });
+    });
+    this.nameInput.addEventListener('blur', () => {
+      const clean = this.effectiveName();
+      this.nameInput.value = clean;
+      this.profile.name = clean;
+      this.syncProfileUi();
+      this.cb.onProfileChange({ ...this.profile });
+    });
+
+    if (this.inviteCode) {
+      this.codeInput.value = this.inviteCode;
+      this.inviteText.textContent = `Bạn được mời vào phòng ${this.inviteCode}`;
+      show(this.inviteBanner, true);
+    }
+
+    this.setMuted(init.muted);
+    this.setBest(init.best);
+    this.syncProfileUi();
+    this.refreshServerUi();
+    this.refreshJoinEnabled();
+  }
+
+  private effectiveName(): string {
+    const trimmed = this.profile.name.trim();
+    return trimmed.length > 0 ? trimmed.slice(0, 16) : DEFAULT_PROFILE.name;
+  }
+
+  private setColor(hex: string): void {
+    this.profile.color = hex;
+    this.syncProfileUi();
+  }
+
+  private syncProfileUi(): void {
+    this.orb.style.setProperty('--c', this.profile.color);
+    this.orb.style.setProperty('--a', this.profile.aura);
+    this.orbName.textContent = this.effectiveName();
+    for (const [hex, b] of this.colorBtns) {
+      const on = hex === this.profile.color;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    for (const [hex, b] of this.auraBtns) {
+      const on = hex === this.profile.aura;
+      b.classList.toggle('selected', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
+    const cName = COLOR_PRESETS.find((p) => p.hex === this.profile.color)?.label ?? 'Tùy chỉnh';
+    const aName = AURA_PRESETS.find((p) => p.hex === this.profile.aura)?.label ?? 'Tùy chỉnh';
+    setText(this.colorLabel, cName);
+    setText(this.auraLabel, aName);
+  }
+
+  private refreshServerUi(): void {
+    const isServer = this.serverUrl.length > 0;
+    setText(this.createSub, isServer ? 'Máy chủ Socket.io · nhận mã 5 ký tự & link mời' : 'P2P · nhận mã 5 ký tự & link mời');
+    this.serverDetails.classList.toggle('active', isServer);
+  }
+
+  private refreshJoinEnabled(): void {
+    const code = sanitizeRoomCode(this.codeInput.value);
+    const ok = isValidRoomCode(code);
+    this.joinBtn.disabled = this.busy || !ok;
+    this.inviteGoBtn.disabled = this.busy;
+  }
+
+  // ── Public API ──────────────────────────────────────────────────────────────
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    this.muteBtn.classList.toggle('is-muted', muted);
+    this.muteBtn.setAttribute('aria-pressed', String(muted));
+    this.muteBtn.setAttribute('aria-label', muted ? 'Bật âm thanh' : 'Tắt âm thanh');
+    setText(this.muteLabel, muted ? 'Âm thanh: Tắt' : 'Âm thanh: Bật');
+  }
+
+  get isMuted(): boolean {
+    return this.muted;
+  }
+
+  setBest(best: BestScore | null): void {
+    if (!best) {
+      show(this.bestEl, false);
+      return;
+    }
+    const score = Math.round(best.score).toLocaleString('vi-VN');
+    setText(
+      this.bestText,
+      `${score} điểm · ${best.kills} kill · Cấp ${best.tier + 1} · Hạng #${best.rank}${best.mode === 'survival' ? ' · Sinh tồn' : ' · Tử chiến'}`,
+    );
+    show(this.bestEl, true);
+  }
+
+  setProfile(profile: PlayerProfile): void {
+    this.profile.name = profile.name;
+    this.profile.color = profile.color;
+    this.profile.aura = profile.aura;
+    this.nameInput.value = profile.name;
+    this.syncProfileUi();
+  }
+
+  setStatus(text: string, kind: StatusKind = 'info'): void {
+    if (this.statusHideTimer !== null) {
+      window.clearTimeout(this.statusHideTimer);
+      this.statusHideTimer = null;
+    }
+    this.statusEl.className = `menu-status kind-${kind}`;
+    this.statusEl.textContent = text;
+    this.statusEl.classList.toggle('has-text', text.length > 0);
+    if (kind !== 'error' && text.length > 0) {
+      this.statusHideTimer = window.setTimeout(() => {
+        this.statusHideTimer = null;
+        if (!this.busy) {
+          this.statusEl.textContent = '';
+          this.statusEl.classList.remove('has-text');
+        }
+      }, 4200);
+    }
+  }
+
+  /** Disable all game-start controls while a network request is running. */
+  setBusy(text: string | null): void {
+    this.busy = text !== null;
+    this.root.classList.toggle('is-busy', this.busy);
+    this.soloBtn.disabled = this.busy;
+    this.createBtn.disabled = this.busy;
+    this.nameInput.disabled = this.busy;
+    this.codeInput.disabled = this.busy;
+    this.refreshJoinEnabled();
+    if (this.busy && text) {
+      if (this.statusHideTimer !== null) {
+        window.clearTimeout(this.statusHideTimer);
+        this.statusHideTimer = null;
+      }
+      this.statusEl.className = 'menu-status kind-info is-loading';
+      this.statusEl.textContent = text;
+      this.statusEl.classList.add('has-text');
+    } else if (!this.busy) {
+      if (this.statusEl.classList.contains('is-loading')) {
+        this.statusEl.className = 'menu-status';
+        this.statusEl.textContent = '';
+        this.statusEl.classList.remove('has-text');
+      }
+    }
+  }
+
+  private async doCreate(): Promise<void> {
+    if (this.busy) return;
+    this.setStatus('', 'info');
+    this.setBusy(this.serverUrl ? 'Đang tạo phòng trên máy chủ...' : 'Đang tạo phòng P2P...');
+    try {
+      await this.cb.onCreate({ ...this.profile }, this.serverUrl);
+    } catch (e) {
+      this.setBusy(null);
+      this.setStatus(e instanceof Error ? e.message : 'Không thể tạo phòng.', 'error');
+    }
+  }
+
+  private async doJoin(): Promise<void> {
+    if (this.busy) return;
+    const code = sanitizeRoomCode(this.codeInput.value);
+    this.codeInput.value = code;
+    if (!isValidRoomCode(code)) {
+      this.setStatus('Mã phòng phải gồm đúng 5 ký tự hợp lệ (A–Z trừ I, O; 2–9).', 'error');
+      this.codeInput.focus();
+      return;
+    }
+    this.setStatus('', 'info');
+    this.setBusy(this.serverUrl ? `Đang vào phòng ${code}...` : `Đang kết nối tới phòng ${code}...`);
+    try {
+      await this.cb.onJoin({ ...this.profile }, code, this.serverUrl);
+    } catch (e) {
+      this.setBusy(null);
+      this.setStatus(e instanceof Error ? e.message : 'Không thể vào phòng.', 'error');
+    }
+  }
+
+  show(): void {
+    show(this.root, true);
+    this.root.classList.remove('leaving');
+  }
+
+  hide(): void {
+    show(this.root, false);
+    if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
+  }
+
+  get isShown(): boolean {
+    return !this.root.classList.contains('hidden');
+  }
+}
+
+function evolutionLabel(index: number): string {
+  return `Cấp ${index + 1}`;
+}
