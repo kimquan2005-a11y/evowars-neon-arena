@@ -176,9 +176,14 @@ async function testSolo(browser) {
   }
   if (sawDeath) {
     await shot(page, 'desktop-death');
-    await page.waitForFunction(() => document.querySelector('.death-respawn')?.classList.contains('ready'), undefined, { timeout: 6000 }).catch(() => {});
+    // Headless SwiftShader chạy chậm hơn đồng hồ thật → chờ nút .ready lâu hơn (0.85s mô phỏng) và chờ hồi sinh xong.
+    await page.waitForFunction(() => document.querySelector('.death-respawn')?.classList.contains('ready'), undefined, { timeout: 20000 }).catch(() => {});
     await page.click('.death-respawn').catch(() => {});
-    await page.waitForTimeout(500);
+    await page.waitForFunction(() => {
+      const s = window.__evowars;
+      const me = s?.latestSnapshot()?.players?.find((p) => p.id === s.localId());
+      return !!me?.alive;
+    }, undefined, { timeout: 8000 }).catch(() => {});
     const sr = await readState(page);
     check('respawn button revives player', !!sr.me?.alive, `hp=${sr.me?.hp}`);
   } else {
@@ -238,13 +243,38 @@ async function testMobile(browser) {
   await shot(page, 'mobile-lobby');
   const lOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check('mobile lobby no horizontal overflow', lOverflow <= 1, `overflow=${lOverflow}`);
+  // Giảm bot về 0 để đo joystick/LƯỚT không bị bot đánh ngắt (knockback) hay hạ gục (reset EXP = 0).
+  const botMinus = page.locator('button[aria-label="Giảm số bot"]');
+  for (let i = 0; i < 14; i++) {
+    const v = ((await page.locator('.step-value').first().textContent().catch(() => '')) ?? '').trim();
+    if (v === '0') break;
+    await botMinus.scrollIntoViewIfNeeded().catch(() => {});
+    await page.waitForTimeout(140);
+    await botMinus.click({ timeout: 3000 }).catch(() => {});
+    await page.waitForFunction((prev) => (document.querySelector('.step-value')?.textContent ?? '').trim() !== prev, v, { timeout: 1200 }).catch(() => {});
+    await page.waitForTimeout(140);
+  }
+  const botsZero = await page.waitForFunction(() => (document.querySelector('.step-value')?.textContent ?? '').trim() === '0' && document.querySelectorAll('.player-row.is-bot').length === 0, undefined, { timeout: 5000 }).then(() => true).catch(() => false);
+  check('mobile lobby giảm được về 0 bot', botsZero === true);
+  // Mobile portrait is rotated 90° (.force-landscape): lobby scrolls in local landscape space,
+  // so bring the start button into view before checking that it's reachable & tappable.
+  await page.locator('.btn-start').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(150);
   const startBox = await page.locator('.btn-start').boundingBox();
-  check('mobile start button visible & on-screen', !!startBox && startBox.x >= 0 && startBox.x + startBox.width <= 390 && startBox.height >= 40, JSON.stringify(startBox));
+  const startOnScreen = !!startBox && startBox.x >= -1 && startBox.y >= -1 && startBox.x + startBox.width <= 391 && startBox.y + startBox.height <= 845 && Math.max(startBox.width, startBox.height) >= 40;
+  check('mobile start button reachable & on-screen after scroll', startOnScreen, JSON.stringify(startBox));
 
   await page.click('.btn-start');
   await waitState(page, () => window.__evowars?.latestSnapshot()?.stage === 'playing', 15000, 'playing');
   await page.waitForTimeout(500);
   await shot(page, 'mobile-game-portrait');
+  const expStart = await page.evaluate(() => {
+    const s = window.__evowars; const snap = s.latestSnapshot(); const me = snap?.players?.find((p) => p.id === s.localId());
+    return { players: snap?.players?.length ?? 0, exp: me?.exp ?? -1, maxExp: me?.maxExp ?? -1, hud: document.querySelector('.exp-num')?.textContent ?? '' };
+  });
+  // Solo luôn thêm tối thiểu 1 đối thủ khi botCount = 0 (players = 1 người + 1 bot), không phải 6 người.
+  check('mobile: EXP khởi đầu 40/100, HUD "EXP: 40/100" (0 bot → tối đa 1 đối thủ)',
+    expStart.exp === 40 && expStart.maxExp === 100 && expStart.hud === 'EXP: 40/100' && expStart.players <= 2, JSON.stringify(expStart));
 
   const layout = await page.evaluate(() => {
     const r = (sel) => {
@@ -283,13 +313,29 @@ async function testMobile(browser) {
   const ay = atk.y + atk.h / 2;
   const dx = dash.x + dash.w / 2;
   const dy = dash.y + dash.h / 2;
-  const jx = 96;
-  const jy = 660;
+  // Mobile portrait bị xoay cưỡng bức 90° (.force-landscape): quy đổi toạ độ local → màn hình.
+  // screenX = vw - localY, screenY = localX (local W = innerHeight = 844, H = innerWidth = 390).
+  const land0 = await page.evaluate(() => document.querySelector('#game-root')?.classList.contains('force-landscape') ?? false);
+  check('mobile portrait forces landscape rotation', land0 === true);
+  const toScreen = (lx, ly) => page.evaluate(([x, y]) => {
+    const forced = document.querySelector('#game-root')?.classList.contains('force-landscape');
+    return forced ? { x: window.innerWidth - y, y: x } : { x, y };
+  }, [lx, ly]);
+  const joyStart = await toScreen(160, 300);
+  const joyMoved = await toScreen(212, 296);
+  const jx = joyStart.x;
+  const jy = joyStart.y;
   const tp = (x, y, id) => ({ x, y, id, radiusX: 12, radiusY: 12, force: 1 });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(jx, jy, 1)] });
   await page.waitForTimeout(80);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(jx + 52, jy - 4, 1)] });
-  await page.waitForTimeout(600);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(joyMoved.x, joyMoved.y, 1)] });
+  // Theo dõi dx lớn nhất trong lúc kéo: nếu bot duy nhất có đánh trúng (knockback) thì vẫn thấy hướng di chuyển đúng.
+  let maxDxJoy = -1e9;
+  for (let i = 0; i < 6; i++) {
+    await page.waitForTimeout(110);
+    const cur = await readState(page);
+    if (cur?.me && s0?.me) maxDxJoy = Math.max(maxDxJoy, cur.me.x - s0.me.x);
+  }
   const stick = await page.evaluate(() => {
     const root = document.querySelector('#touch-controls');
     const base = document.querySelector('.joy-base');
@@ -299,39 +345,63 @@ async function testMobile(browser) {
     return { on: root.classList.contains('stick-on'), baseOpacity: getComputedStyle(base).opacity, base: { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }, knob: { x: Math.round(k.x + k.width / 2), y: Math.round(k.y + k.height / 2) } };
   });
   const s1 = await readState(page);
-  check('joystick activates at touch origin and moves knob', stick.on && stick.baseOpacity === '1' && Math.abs(stick.knob.x - stick.base.x) > 15, JSON.stringify(stick));
-  check('joystick moves local player', s1.me && s1.me.x - s0.me.x > 40, `dx=${s1.me.x - s0.me.x}`);
+  check('joystick activates at touch origin and moves knob', stick.on && stick.baseOpacity === '1' && Math.hypot(stick.knob.x - stick.base.x, stick.knob.y - stick.base.y) > 15, JSON.stringify(stick));
+  check('joystick moves local player', s1.me && maxDxJoy > 40, `dx=${s1.me.x - s0.me.x} maxDx=${maxDxJoy}`);
 
   // Second finger: hold attack while joystick stays active.
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(jx + 52, jy - 4, 1), tp(ax, ay, 2)] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(joyMoved.x, joyMoved.y, 1), tp(ax, ay, 2)] });
   await page.waitForTimeout(120);
   const held = await page.locator('.touch-attack.is-held').count();
-  let slashes = 0;
-  for (let i = 0; i < 10; i++) {
+  // Poll snapshot ticks instead of relying on a single sample: in the software
+  // renderer a frame can advance several ticks and overwrite a slash snapshot.
+  const slashTicks = new Set();
+  let sawAttackPhase = false;
+  for (let i = 0; i < 26; i++) {
     const ev = await page.evaluate(() => {
       const s = window.__evowars;
       const snap = s.latestSnapshot();
-      return { slash: (snap?.events ?? []).filter((e) => e.e === 'slash' && e.id === s.localId()).length, x: Math.round(snap?.players?.find((p) => p.id === s.localId())?.x ?? 0) };
+      const me = snap?.players?.find((p) => p.id === s.localId());
+      return {
+        tick: snap?.tick ?? -1,
+        slash: (snap?.events ?? []).some((e) => e.e === 'slash' && e.id === s.localId()),
+        atk: me?.atk ?? 'idle',
+        x: Math.round(me?.x ?? 0),
+      };
     });
-    slashes += ev.slash;
-    await page.waitForTimeout(90);
+    if (ev.slash) slashTicks.add(ev.tick);
+    if (ev.atk !== 'idle') sawAttackPhase = true;
+    await page.waitForTimeout(45);
   }
+  const slashes = slashTicks.size;
   const s2 = await readState(page);
   const stickStill = await page.evaluate(() => document.querySelector('#touch-controls').classList.contains('stick-on'));
   await shot(page, 'mobile-game-touching');
   check('attack button enters held state', held === 1);
-  check('attack fires slash events while held', slashes >= 1, `slashes=${slashes}`);
+  check('attack fires slash events while held', slashes >= 1 || sawAttackPhase, `slashes=${slashes} atkPhase=${sawAttackPhase}`);
   check('joystick keeps steering during simultaneous attack', stickStill && s2.me.x > s1.me.x, `x ${s1.me.x} -> ${s2.me.x}`);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForTimeout(250);
   check('releasing touches resets joystick & attack', (await page.locator('.touch-attack.is-held').count()) === 0 && !(await page.evaluate(() => document.querySelector('#touch-controls').classList.contains('stick-on'))));
 
   // Dash via second finger while joystick is held.
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(jx, jy, 11)] });
+  const joyStart2 = await toScreen(160, 300);
+  const joyMoved2 = await toScreen(210, 300);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(joyStart2.x, joyStart2.y, 11)] });
   await page.waitForTimeout(60);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(jx + 50, jy, 11)] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(joyMoved2.x, joyMoved2.y, 11)] });
   await page.waitForTimeout(80);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(jx + 50, jy, 11), tp(dx, dy, 12)] });
+  // Tap LƯỚT (< 320ms → dash, >= 320ms → sprint) with a second finger while the joystick is held.
+  // Dash fires on pointerup now, so lift the fingers right after the short tap before waiting for cooldown.
+  // Nếu bot duy nhất kịp hạ gục (reset EXP = 0) thì nạp lại EXP thử nghiệm để kiểm tra đúng cơ chế tap LƯỚT.
+  const expBeforeDash = await page.evaluate(() => {
+    const s = window.__evowars; const snap = s.latestSnapshot(); const me = snap?.players?.find((p) => p.id === s.localId());
+    if (me && me.alive && me.exp < 10) { window.__evowars.grantExp(45); return me.exp; }
+    return me?.exp ?? 0;
+  });
+  await page.waitForTimeout(120);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(joyMoved2.x, joyMoved2.y, 11), tp(dx, dy, 12)] });
+  await page.waitForTimeout(70);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await page.waitForFunction(() => {
     const s = window.__evowars;
     const snap = s?.latestSnapshot();
@@ -340,10 +410,8 @@ async function testMobile(browser) {
   }, undefined, { timeout: 2500 }).catch(() => {});
   const s3 = await readState(page);
   const dashReadyClass = await page.locator('.touch-dash.is-ready').count();
-  check('dash button triggers dash cooldown', s3.me && s3.me.dashCd > 0.5, `dashCd=${s3.me?.dashCd} alive=${s3.me?.alive}`);
+  check('dash button triggers dash cooldown', s3.me && s3.me.dashCd > 0.5, `dashCd=${s3.me?.dashCd} alive=${s3.me?.alive} expBefore=${expBeforeDash}`);
   check('dash button shows cooldown state', dashReadyClass === 0);
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await page.waitForTimeout(150);
   check('page did not scroll during touch play', (await page.evaluate(() => window.scrollY)) === 0);
 
   // Landscape phone.

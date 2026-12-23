@@ -26,6 +26,7 @@ import {
   COMBO_WINDOW,
   COUNTDOWN_SEC,
   DEATH_XP_RETENTION,
+  EXP_CONFIG,
   FIRE_AURA_DMG_MULT,
   FIRE_AURA_RADIUS,
   FIRE_AURA_TICK,
@@ -76,6 +77,7 @@ import {
   SLASH_COMBO_WINDOW,
   SLOW_MULT,
   SPAWN_INVULN,
+  SPRINT_SPEED_MULT,
   SUDDEN_DEATH_DPS,
   SUDDEN_DEATH_DURATION,
   SUDDEN_DEATH_FINAL_RADIUS,
@@ -84,7 +86,7 @@ import {
   XP_BIG_VALUE,
   computeScore,
   getTierBalance,
-  moveMultForPhase,
+  maxExpForTier,
   tierFromXp,
   xpForKill,
   type BotTuning,
@@ -107,9 +109,11 @@ import type {
   RoomSettings,
   Snapshot,
 } from '../shared/types';
-import { clampInsideArena, inAttackArc, pylonClearance, resolvePylonCollision, separateCircles } from './collision';
+import { clampInsideArena, inAttackArc, pylonClearance, resolvePylonCollision } from './collision';
 import { createBotBrain, resetBotBrain, updateBotInput } from './Bot';
-import { applyXpToPlayer, cancelAttack, clearCombatEffects, createSimPlayer, resetForRespawn } from './Player';
+import {
+  applyExpGain, applyXpToPlayer, cancelAttack, clearCombatEffects, createSimPlayer, resetForRespawn, spendExp,
+} from './Player';
 import { buildResults } from './Match';
 import { sanitizeInput } from './InputState';
 import type { BotWorld, PlayerSeed, SimHole, SimPickup, SimPlayer } from './simTypes';
@@ -167,6 +171,10 @@ export class GameSim implements BotWorld {
   private readonly removedScratch: SimPickup[] = [];
   private readonly chainScratch: SimPlayer[] = [];
   private readonly candidateScratch: PickupKind[] = [];
+  /** Reused position scratch for pylon/arena clamping (no per-tick allocations). */
+  private readonly posScratch = { x: 0, y: 0 };
+  /** Impulse tách thân khi va chạm (0.25–0.4 theo yêu cầu mượt). */
+  private static readonly BODY_SEPARATION_IMPULSE = 0.35;
 
   constructor(config: SimConfig) {
     this.settings = config.settings;
@@ -182,10 +190,11 @@ export class GameSim implements BotWorld {
         seed.id, seed.name, seed.color, seed.aura, seed.bot,
         this.mode === 'survival', 0, 0,
       );
-      if (seed.bot) {
+      if (p.bot) {
         p.botBrain = createBotBrain(this.rng);
         p.angle = this.rng() * TAU - Math.PI;
         p.input.aim = p.angle;
+        p.weaponAngle = p.angle;
       }
       this.players.set(p.id, p);
     }
@@ -196,6 +205,7 @@ export class GameSim implements BotWorld {
       p.y = pos.y;
       p.input.aim = Math.atan2(-p.y, -p.x);
       p.angle = p.input.aim;
+      p.weaponAngle = p.input.aim;
     }
     this.seedInitialPickups();
   }
@@ -259,6 +269,40 @@ export class GameSim implements BotWorld {
         });
       }
     }
+  }
+
+  /**
+   * Cộng EXP tiêu hao cho người chơi (chỉ khi còn sống). Đầy EXP → lên cấp:
+   * phát hiệu ứng tiến hóa + event `exp.levelup` để HUD/audio/VFX phản hồi.
+   */
+  private grantExp(p: SimPlayer, amount: number): void {
+    if (!p.alive || p.eliminated || amount <= 0) return;
+    const res = applyExpGain(p, amount);
+    if (res.levelUps <= 0) return;
+    for (let t = res.oldTier + 1; t <= res.newTier; t++) {
+      const evo = getEvolution(t);
+      this.emit({
+        e: 'evolve', id: p.id, x: round1(p.x), y: round1(p.y), tier: t,
+        name: evo.name, color: p.color, aura: p.aura,
+      });
+      this.emit({
+        e: 'shock', x: round1(p.x), y: round1(p.y), radius: 130 + t * 16,
+        color: evo.primary, kind: 'evolve',
+      });
+    }
+    const evo = getEvolution(p.tier);
+    this.emit({
+      e: 'exp', kind: 'levelup', id: p.id, x: round1(p.x), y: round1(p.y),
+      amount: res.gained, level: p.tier + 1, color: evo.primary, aura: p.aura,
+    });
+  }
+
+  /** Dev/test helper: grant spendable EXP directly (host-side only). */
+  debugGrantExp(id: string, amount: number): boolean {
+    const p = this.players.get(id);
+    if (!p || !p.alive || p.eliminated) return false;
+    this.grantExp(p, Math.max(0, Math.round(amount)));
+    return true;
   }
 
   // ── Fixed step ──────────────────────────────────────────────────────────────
@@ -345,19 +389,35 @@ export class GameSim implements BotWorld {
       for (let j = i + 1; j < alive.length; j++) {
         const b = alive[j]!;
         const rb = getTierBalance(b.tier).radius * BODY_RADIUS_FACTOR;
-        const ca = { x: a.x, y: a.y, r: ra };
-        const cb = { x: b.x, y: b.y, r: rb };
-        if (separateCircles(ca, cb)) {
-          a.x = ca.x;
-          a.y = ca.y;
-          b.x = cb.x;
-          b.y = cb.y;
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minDist = ra + rb;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= minDist * minDist) continue;
+        let d = Math.sqrt(d2);
+        let nx: number;
+        let ny: number;
+        if (d < 1e-4) {
+          nx = 1;
+          ny = 0;
+          d = 0.0001;
+        } else {
+          nx = dx / d;
+          ny = dy / d;
         }
+        // Impulse tách nhẹ 0.35 mỗi bên (0.25–0.4) để va chạm mượt, không giật.
+        const push = (minDist - d) * GameSim.BODY_SEPARATION_IMPULSE;
+        a.x -= nx * push;
+        a.y -= ny * push;
+        b.x += nx * push;
+        b.y += ny * push;
       }
     }
+    const pos = this.posScratch;
     for (const p of alive) {
       const r = getTierBalance(p.tier).radius * BODY_RADIUS_FACTOR;
-      const pos = { x: p.x, y: p.y };
+      pos.x = p.x;
+      pos.y = p.y;
       resolvePylonCollision(pos, r);
       clampInsideArena(pos, r, ARENA_RADIUS);
       resolvePylonCollision(pos, r);
@@ -379,6 +439,7 @@ export class GameSim implements BotWorld {
     p.input.aim = frame.aim;
     p.input.attack = frame.attack;
     p.input.dashSeq = frame.dashSeq;
+    p.input.sprint = frame.sprint === true;
   }
 
   private isImmune(p: SimPlayer): boolean {
@@ -443,11 +504,24 @@ export class GameSim implements BotWorld {
 
   private tryDash(p: SimPlayer): void {
     if (!p.alive || p.eliminated || p.dashTimer > 0 || p.dashTime > 0) return;
+    // Lướt tiêu EXP: cần tối thiểu minExpToBoost, nếu thiếu thì từ chối + báo HUD.
+    if (p.exp < EXP_CONFIG.minExpToBoost) {
+      this.emit({
+        e: 'exp', kind: 'deny', id: p.id, x: round1(p.x), y: round1(p.y), amount: 0,
+        level: p.tier + 1, color: p.color, aura: p.aura,
+      });
+      return;
+    }
+    spendExp(p, EXP_CONFIG.dashExpCost);
+    this.emit({
+      e: 'exp', kind: 'spend', id: p.id, x: round1(p.x), y: round1(p.y), amount: EXP_CONFIG.dashExpCost,
+      level: p.tier + 1, color: p.color, aura: p.aura,
+    });
     let dx = p.input.moveX;
     let dy = p.input.moveY;
     let len = Math.hypot(dx, dy);
     if (len < 0.2) {
-      const a = p.angle;
+      const a = p.input.aim;
       dx = Math.cos(a);
       dy = Math.sin(a);
       len = 1;
@@ -470,6 +544,7 @@ export class GameSim implements BotWorld {
   private tickMovement(p: SimPlayer, dt: number): void {
     const bal = getTierBalance(p.tier);
     if (p.dashTime > 0) {
+      p.sprinting = false;
       const move = Math.min(p.dashTime, dt);
       const dist = bal.dashSpeed * move;
       p.x += p.dashDirX * dist;
@@ -480,7 +555,8 @@ export class GameSim implements BotWorld {
       const dashAngle = Math.atan2(p.dashDirY, p.dashDirX);
       p.angle = lerpAngle(p.angle, dashAngle, 1 - Math.exp(-30 * dt));
     } else {
-      let speed = bal.moveSpeed * moveMultForPhase(p.attackPhase);
+      // Di chuyển luôn chạy bất kể đang chém hay không (không còn slow theo pha đòn).
+      let speed = bal.moveSpeed;
       if ((p.buffs.haste ?? 0) > 0) speed *= HASTE_MULT;
       if (p.slow > 0) speed *= SLOW_MULT;
       if (p.bot) speed *= this.tuning.speedMult;
@@ -491,11 +567,36 @@ export class GameSim implements BotWorld {
         mx /= len;
         my /= len;
       }
-      p.vx = mx * speed;
-      p.vy = my * speed;
+      const moving = len > 0.05;
+      // Tăng tốc (sprint): giữ nút, tốn EXP mỗi giây; hết EXP dừng ngay.
+      let sprinting = false;
+      if (p.input.sprint === true && moving && p.exp > 0) {
+        p.exp = Math.max(0, p.exp - EXP_CONFIG.sprintExpPerSec * dt);
+        if (p.exp > 0) {
+          sprinting = true;
+          speed *= SPRINT_SPEED_MULT;
+        }
+      }
+      p.sprinting = sprinting;
+      const targetVx = mx * speed;
+      const targetVy = my * speed;
+      // Phản hồi vận tốc mượt (không giật/không triệt tiêu quán tính khi chém).
+      const k = Math.min(1, dt * 18);
+      p.vx += (targetVx - p.vx) * k;
+      p.vy += (targetVy - p.vy) * k;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.angle = lerpAngle(p.angle, p.input.aim, 1 - Math.exp(-22 * dt));
+      // Thân hướng theo hướng di chuyển khi đang chạy; chỉ hướng theo ngắm khi đứng yên.
+      if (moving) {
+        const moveAngle = Math.atan2(my, mx);
+        p.angle = lerpAngle(p.angle, moveAngle, 1 - Math.exp(-18 * dt));
+      } else {
+        p.angle = lerpAngle(p.angle, p.input.aim, 1 - Math.exp(-18 * dt));
+      }
+    }
+    // Vũ khí tách khỏi thân: khi không chém thì xoay mượt theo hướng ngắm.
+    if (p.attackPhase === 'idle') {
+      p.weaponAngle = lerpAngle(p.weaponAngle, p.input.aim, 1 - Math.exp(-24 * dt));
     }
 
     // Knockback: exponential decay delivers ~KNOCKBACK_DISTANCE px per hit.
@@ -519,7 +620,8 @@ export class GameSim implements BotWorld {
     p.attackDir = p.attackDir === 1 ? -1 : 1;
     p.attackId++;
     p.hitIds.clear();
-    p.angle = p.attackAngle;
+    // Chỉ xoay vũ khí; thân vẫn giữ hướng di chuyển để vừa chạy vừa chém mượt.
+    p.weaponAngle = p.attackAngle;
     // Combo chém 3 nhát: 2 nhát liên tiếp trong 0.9s → nhát kế tiếp là đòn xoáy +30% tầm.
     const now = this.elapsed;
     if (p.slashStreak > 0 && now - p.lastSlashAt <= SLASH_COMBO_WINDOW) p.slashStreak += 1;
@@ -581,7 +683,9 @@ export class GameSim implements BotWorld {
       if (!inAttackArc(p.x, p.y, p.attackAngle, halfArc, stats.range, t.x, t.y, tb.radius)) continue;
       p.hitIds.add(t.id);
       const ang = Math.atan2(t.y - p.y, t.x - p.x);
-      this.applyDamage(p, t, dmgBase, ang, 1);
+      if (this.applyDamage(p, t, dmgBase, ang, 1)) {
+        this.grantExp(p, EXP_CONFIG.expPerHit);
+      }
     }
   }
 
@@ -659,6 +763,9 @@ export class GameSim implements BotWorld {
     victim.vx = 0;
     victim.vy = 0;
     victim.dashTime = 0;
+    // Chết → EXP tiêu hao reset về 0 (không ảnh hưởng cấp tiến hóa do EXP).
+    victim.exp = 0;
+    victim.sprinting = false;
     clearCombatEffects(victim);
     cancelAttack(victim);
 
@@ -666,6 +773,7 @@ export class GameSim implements BotWorld {
     victim.xp = Math.floor(victim.xp * DEATH_XP_RETENTION);
     victim.tier = tierFromXp(victim.xp).tier;
     victim.maxHp = getTierBalance(victim.tier).maxHp;
+    victim.maxExp = maxExpForTier(victim.tier);
     victim.score = computeScore(victim.kills, victim.xp);
 
     if (this.mode === 'survival') {
@@ -696,6 +804,7 @@ export class GameSim implements BotWorld {
       killer.score = computeScore(killer.kills, killer.xp);
       const gain = xpForKill(victimTierBefore, killer.combo, sudden);
       this.addXp(killer, gain);
+      this.grantExp(killer, EXP_CONFIG.expPerKill);
       this.dropOrbs(victim.x, victim.y, gain * KILL_ORB_RATIO);
     }
   }
@@ -753,6 +862,7 @@ export class GameSim implements BotWorld {
       p.dashTime = 0;
       p.kx = 0;
       p.ky = 0;
+      p.sprinting = false;
     }
   }
 
@@ -1196,6 +1306,7 @@ export class GameSim implements BotWorld {
     const def = ITEMS[pk.k];
     const sudden = this.stage === 'sudden-death';
     let xpGain = 0;
+    let grantedBuffExp = false;
 
     switch (pk.k) {
       case 'xp':
@@ -1227,6 +1338,9 @@ export class GameSim implements BotWorld {
             p.bladeAngle = 0;
             p.bladeHits.clear();
           } else if (buff === 'fireAura') p.fireTickTimer = 0;
+          // Ăn buff → hồi EXP tiêu hao (dùng cho Lướt / Tăng tốc).
+          this.grantExp(p, EXP_CONFIG.expPerBuff);
+          grantedBuffExp = true;
         }
         break;
       }
@@ -1300,8 +1414,8 @@ export class GameSim implements BotWorld {
         let dy = p.input.moveY;
         let len = Math.hypot(dx, dy);
         if (len < 0.2) {
-          dx = Math.cos(p.angle);
-          dy = Math.sin(p.angle);
+          dx = Math.cos(p.input.aim);
+          dy = Math.sin(p.input.aim);
           len = 1;
         }
         dx /= len;
@@ -1329,6 +1443,8 @@ export class GameSim implements BotWorld {
       }
     }
 
+    // Các item/buff đặc biệt khác (hồi máu, phép, buff tức thời) cũng hồi EXP.
+    if (!grantedBuffExp && pk.k !== 'xp' && pk.k !== 'xpBig') this.grantExp(p, EXP_CONFIG.expPerBuff);
     this.emit({
       e: 'pickup', x: round1(pk.x), y: round1(pk.y), kind: pk.k, by: p.id, color: p.color,
       v: xpGain,
@@ -1392,6 +1508,11 @@ export class GameSim implements BotWorld {
         deaths: p.deaths,
         combo: p.combo,
         slashCombo: p.slashCombo,
+        exp: Math.floor(p.exp),
+        maxExp: p.maxExp,
+        totalExp: Math.round(p.totalExp),
+        sprinting: p.sprinting,
+        weaponAngle: round3(p.weaponAngle),
         alive: p.alive,
         score: p.score,
         x: round1(p.x),

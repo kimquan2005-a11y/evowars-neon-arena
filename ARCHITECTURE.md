@@ -21,7 +21,7 @@ Browser (Host)                                  Browser (Client) / Mobile
 
 ## 2. Nguyên tắc mạng
 - **Signaling ≠ Game server**: PeerJS cloud chỉ trao đổi SDP/ICE; dữ liệu đi trực tiếp qua WebRTC DataChannel. Server Node tùy chọn đóng vai trò host logic (reuse `RoomAuthority`), hỗ trợ TURN khi cấu hình `VITE_TURN_*`.
-- **Host-Authoritative**: Client chỉ gửi `ClientInput` (`{seq, moveX, moveY, aim, attack, dashSeq}`). Host clamp input, tự tính vị trí/tốc độ/cooldown/sát thương/XP; mọi thay đổi state đến từ snapshot/event của host.
+- **Host-Authoritative**: Client chỉ gửi `ClientInput` (`{seq, moveX, moveY, aim, attack, dashSeq, sprint?}`). Host clamp input, tự tính vị trí/tốc độ/cooldown/sát thương/XP/EXP (tiêu EXP cho dash/sprint, từ chối khi thiếu), không tin vị trí/HP/damage client; mọi thay đổi state đến từ snapshot/event của host.
 - **Tick 30 Hz** (`FIXED_DT = 1/30`), snapshot **15 Hz** (`SNAPSHOT_EVERY_TICKS = 2`) + gửi ngay khi đổi stage. Client render 60 FPS bằng nội suy theo tick clock + dự đoán cục bộ + hiệu chỉnh mượt.
 - **Phòng**: mã 5 ký tự (bảng `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`, sinh bằng `crypto.getRandomValues`). Peer id: host `evowars-v2-<env>-<CODE>`, client `evowars-v2-<env>-c-<clientId>`. Tối đa `MAX_HUMANS = 8` người, `MAX_BOTS = 7`, tổng `MAX_PARTICIPANTS = 8` chiến binh/phòng.
 - **Mất kết nối**: client giữ slot 10 s (`PEER_RECONNECT_GRACE_MS`) và tự reconnect (3 lần, backoff 0.7/1.5/3 s). Host P2P rời phòng → gửi `hostLeft` → client hiện overlay "Chủ phòng đã rời phòng" (Tạo phòng mới / Về menu). Chế độ server dùng `transferHost`.
@@ -29,16 +29,16 @@ Browser (Host)                                  Browser (Client) / Mobile
 
 ## 3. Module chính
 ### src/shared/ (thuần TypeScript, không DOM)
-- `types.ts` — profile, settings, lobby, `Snapshot`, `PlayerSnapshot` (có `ack`, `dashActive`, `dashCd`, `slow`, `buffs`), `PickupSnapshot`, `HoleSnapshot`, `GameEvent`, `ClientInput`.
+- `types.ts` — profile, settings, lobby, `Snapshot`, `PlayerSnapshot` (có `ack`, `dashActive`, `dashCd`, `slow`, `buffs`, `exp`, `maxExp`, `totalExp`, `weaponAngle`, `atk`, `sprinting`), `PickupSnapshot`, `HoleSnapshot`, `GameEvent`, `ClientInput` (kèm `sprint?` — trường tùy chọn additive để tương thích ngược).
 - `constants.ts` — tick rate, snapshot cadence, `INTERP_DELAY_MS`, `ARENA_RADIUS = 1600`, giới hạn phòng, `PARTICLE_BUDGET`, `DURATION_OPTIONS`, sanitize helpers.
 - `evolution.ts` — 12 cấp tiến hóa: tên, mô tả, màu/đặc trưng hình ảnh.
-- `balance.ts` — chỉ số cân bằng theo cấp (HP, damage, speed, range, dash CD, radius, slash sweep, XP), combat constants, bot difficulty, XP/combo/respawn.
+- `balance.ts` — chỉ số cân bằng theo cấp (HP, damage, speed, range, dash CD, radius, slash sweep, XP), combat constants, bot difficulty, XP/combo/respawn, và `EXP_CONFIG` (EXP tiêu hao cho Lướt/Tăng tốc, `maxExpForTier`, `SPRINT_SPEED_MULT`).
 - `items.ts` — 20 loại vật phẩm/buff (`PickupKind`, `BuffKind`, thời lượng, mô tả).
 - `protocol.ts` — `PROTOCOL_VERSION = 2`, union `C2HMessage` / `H2CMessage`.
 - `rng.ts` — PRNG có seed cho trang trí procedural.
 
 ### src/core/ (logic thuần, không DOM/render/ui/audio)
-- `simulation.ts` — `GameSim`: vòng lặp mô phỏng, chiến đấu (windup/active/recovery sector hitbox, knockback, hitstop), XP/combo, respawn, sudden death, pickups/buffs/items, orb, va chạm, bot AI, sự kiện VFX; `buildSnapshot` ghi `ack = input.seq` đã áp dụng.
+- `simulation.ts` — `GameSim`: vòng lặp mô phỏng, chiến đấu (windup/active/recovery sector hitbox, knockback, hitstop), XP/combo, **EXP resource** (grant khi hit/kill/buff, tiêu cho dash/sprint, từ chối khi thiếu, lên cấp khi đầy, reset khi chết, không tụt cấp), **tách góc thân `angle` / vũ khí `weaponAngle`**, đẩy tách va chạm, respawn 3s, sudden death, pickups/buffs/items, orb, bot AI, sự kiện VFX; `buildSnapshot` ghi `ack = input.seq` đã áp dụng.
 - `RoomAuthority.ts` — quản lý phòng/lobby/phase/settings/start/tick/hello/reconnect, dùng chung cho host P2P và server; outbox `flush()`.
 - `Bot.ts` — AI bot theo máy trạng thái (DODGE/FLEE/ATTACK/SEEK/FARM/IDLE), xuất `ClientInput` như người.
 - `prediction.ts` — dự đoán cục bộ thuần: `stepLocalPrediction`, `reconcileLocalPrediction` (nhánh local-authority và remote-client replay pending inputs).
@@ -64,6 +64,9 @@ Browser (Host)                                  Browser (Client) / Mobile
 
 ### src/ui/
 - `MenuScreen.ts`, `LobbyScreen.ts`, `Hud.ts`, `TouchControls.ts`, `InputController.ts`, `Overlays.ts` (Pause, Results, HostLeft, Reconnect, Toasts), `settings.ts` (persist localStorage), `dom.ts`.
+  - `Hud.ts`: thanh HP + thanh EXP (`EXP: x/y`), chip buff/combo, leaderboard, nút ↻ xoay ngang / toàn màn hình / âm thanh / menu; cập nhật DOM tiết chế (≤ 10 lần/giây).
+  - `InputController.ts`: PC `WASD`/mũi tên + chuột + `Space`; `Shift`/`K` **tap** (< 0.28s) = Lướt, **hold** (≥ 0.28s) = Tăng tốc; mobile kiểm tra tap/hold tương tự trên nút LƯỚT.
+  - `TouchControls.ts`: joystick động nửa trái + Chém + LƯỚT (tap = dash, hold = sprint, `-25 EXP`, mờ khi thiếu EXP), đa điểm theo `pointerId`, toạ độ quy đổi theo `.force-landscape`.
 
 ### src/audio/
 - `AudioEngine.ts` — Web Audio synth SFX + ambient BGM, mute, unlock theo user gesture.
@@ -76,7 +79,8 @@ Browser (Host)                                  Browser (Client) / Mobile
 - Mọi message có `{ v: PROTOCOL_VERSION, t, seq }`; khi đi qua adapter, message được bọc trong `WireEnvelope { t: 'relay', v, seq, payload }` (adapter tự mở envelope trước khi giao cho `RoomSession`).
 - `C2H`: `hello`, `ready`, `settings`, `start`, `toLobby`, `input`, `respawn`, `ping`, `leave`.
 - `H2C`: `welcome`, `lobby`, `snapshot`, `pong`, `error`, `notice`, `hostLeft`.
-- `Snapshot`: tick, stage, mode, timeLeft, duration, elapsed, countdown, safeRadius, suddenLeft, players[] (kèm `ack`, `dashActive`, `dashCd`, `slow`, `buffs`), pickups[], holes[], events[], results[].
+- `Snapshot`: tick, stage, mode, timeLeft, duration, elapsed, countdown, safeRadius, suddenLeft, players[] (kèm `ack`, `dashActive`, `dashCd`, `slow`, `buffs`, `exp`, `maxExp`, `totalExp`, `weaponAngle`, `atk`, `sprinting`), pickups[], holes[], events[], results[].
+  - Trường mới của đợt EXP/FIX-4 là **additive**: phía đọc luôn dùng giá trị mặc định (`exp ?? 0`, `maxExp ?? 100`, `weaponAngle ?? angle`, `atk ?? 'idle'`) để snapshot cũ vẫn đọc được.
 - `GameEvent`: `slash`, `hit`, `dash`, `evolve`, `death`, `respawn`, `pickup`, `shock`, `lightning`, `blink`, `phoenix`.
 
 ## 5. Luồng dữ liệu trận đấu & chuyển động

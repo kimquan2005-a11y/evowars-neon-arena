@@ -40,9 +40,9 @@ function buildInviteUrl(code: string): string {
 }
 
 // ── Root DOM layers ───────────────────────────────────────────────────────────
-const appQuery = document.querySelector<HTMLDivElement>('#app');
-if (!appQuery) throw new Error('Không tìm thấy phần tử #app');
-const app: HTMLDivElement = appQuery;
+const rootQuery = document.querySelector<HTMLDivElement>('#game-root');
+if (!rootQuery) throw new Error('Không tìm thấy phần tử #game-root');
+const app: HTMLDivElement = rootQuery;
 app.replaceChildren();
 
 const canvas = document.createElement('canvas');
@@ -98,6 +98,11 @@ const hud = new Hud(hudHost, {
     audio.playClick();
     session?.respawn();
   },
+  onFullscreen: () => toggleFullscreenWithLock(),
+  onRotate: () => {
+    audio.playClick();
+    requestNativeLandscape();
+  },
 });
 const pauseOverlay = new PauseOverlay(overlayHost, {
   onResume: () => {
@@ -113,6 +118,7 @@ const pauseOverlay = new PauseOverlay(overlayHost, {
 const resultsOverlay = new ResultsOverlay(overlayHost, {
   onPlayAgain: () => {
     audio.playClick();
+    lockLandscape();
     session?.playAgain();
   },
   onToLobby: () => {
@@ -166,6 +172,7 @@ const menuCb: MenuCallbacks = {
   onSolo(profile) {
     audio.unlock();
     audio.playClick();
+    lockLandscape();
     const clean = persistProfile(profile);
     try {
       const s = RoomSession.createLocal(clean);
@@ -179,6 +186,7 @@ const menuCb: MenuCallbacks = {
   async onCreate(profile, url) {
     audio.unlock();
     audio.playClick();
+    lockLandscape();
     const clean = persistProfile(profile);
     serverUrl = url;
     settings.serverUrl = url;
@@ -195,6 +203,7 @@ const menuCb: MenuCallbacks = {
   async onJoin(profile, code, url) {
     audio.unlock();
     audio.playClick();
+    lockLandscape();
     const clean = persistProfile(profile);
     serverUrl = url;
     settings.serverUrl = url;
@@ -239,6 +248,7 @@ const lobbyCb: LobbyCallbacks = {
   onStart() {
     audio.unlock();
     audio.playClick();
+    lockLandscape();
     session?.startMatch();
   },
   onSettings(next) {
@@ -274,6 +284,7 @@ function wantsTouch(): boolean {
 
 function applyTouchMode(): void {
   const on = wantsTouch();
+  document.body.dataset.touch = on ? 'on' : 'off';
   input.setTouchMode(on);
   const showTouch = on
     && screen === 'game'
@@ -281,6 +292,84 @@ function applyTouchMode(): void {
     && !resultsOverlay.isOpen
     && !hostLeft.isOpen;
   touch.setVisible(showTouch);
+}
+
+// ── Mobile landscape: khóa hướng native + fallback xoay CSS 90° ──────────────
+/** Thiết bị cảm ứng thật (hoặc đã từng chạm) — dùng để quyết định xoay cưỡng bức. */
+function isTouchDevice(): boolean {
+  return coarseQuery.matches || hadTouch;
+}
+
+interface OrientationLockLike {
+  lock(orientation: 'landscape'): Promise<void>;
+}
+
+/** Kiểm tra runtime vì lib.dom của TypeScript hiện chưa khai báo ScreenOrientation.lock. */
+function hasOrientationLock(api: unknown): api is OrientationLockLike {
+  return typeof api === 'object' && api !== null && typeof (api as { lock?: unknown }).lock === 'function';
+}
+
+/** Khóa hướng ngang; trình duyệt từ chối (không fullscreen / iOS) thì bỏ qua im lặng. */
+function lockLandscape(): void {
+  try {
+    const so: unknown = window.screen.orientation;
+    if (hasOrientationLock(so)) {
+      void so.lock('landscape').catch(() => { /* fallback CSS .force-landscape đảm nhiệm */ });
+    }
+  } catch { /* Screen Orientation API không hỗ trợ */ }
+}
+
+/** Yêu cầu fullscreen + khóa ngang trong user gesture (nút ↻ / Toàn màn hình / Bắt đầu). */
+function requestNativeLandscape(): void {
+  try {
+    const el = document.documentElement;
+    if (!document.fullscreenElement && typeof el.requestFullscreen === 'function') {
+      void el.requestFullscreen({ navigationUI: 'hide' })
+        .then(() => lockLandscape())
+        .catch(() => lockLandscape());
+    } else {
+      lockLandscape();
+    }
+  } catch {
+    lockLandscape();
+  }
+}
+
+/** Bật/tắt fullscreen kèm khóa ngang khi vào fullscreen trên thiết bị cảm ứng. */
+function toggleFullscreenWithLock(): void {
+  try {
+    if (!document.fullscreenElement) {
+      const el = document.documentElement;
+      if (typeof el.requestFullscreen === 'function') {
+        void el.requestFullscreen({ navigationUI: 'hide' })
+          .then(() => { if (wantsTouch()) lockLandscape(); })
+          .catch(() => { /* trình duyệt chặn fullscreen */ });
+      }
+    } else if (typeof document.exitFullscreen === 'function') {
+      void document.exitFullscreen().catch(() => { /* ignore */ });
+    }
+  } catch { /* Fullscreen API không hỗ trợ */ }
+}
+
+/** Đặt lại kích thước canvas/logic theo viewport; điện thoại cầm dọc → xoay cưỡng bức 90°. */
+function applyLayout(): void {
+  const vw = Math.max(1, window.innerWidth);
+  const vh = Math.max(1, window.innerHeight);
+  const force = isTouchDevice() && vh > vw;
+  app.classList.toggle('force-landscape', force);
+  if (force) {
+    // root rộng = chiều cao viewport, cao = chiều rộng viewport; quay 90° quanh góc trên-trái.
+    app.style.width = `${vh}px`;
+    app.style.height = `${vw}px`;
+    app.style.transform = `translate(${vw}px, 0) rotate(90deg)`;
+    renderer.resize(vh, vw);
+  } else {
+    app.style.width = '';
+    app.style.height = '';
+    app.style.transform = '';
+    renderer.resize(vw, vh);
+  }
+  applyTouchMode();
 }
 
 // ── Screen transitions ────────────────────────────────────────────────────────
@@ -393,6 +482,21 @@ function handleEventAudio(e: GameEvent, localId: string): void {
     case 'phoenix':
       audio.playPickup('phoenix');
       break;
+    case 'exp':
+      if (e.kind === 'spend') {
+        audio.playExpSpend();
+        if (e.id === localId) hud.flashExp('spend');
+      } else if (e.kind === 'deny') {
+        audio.playExpDeny();
+        if (e.id === localId) {
+          hud.flashExp('deny');
+          touch.flashDenied();
+        }
+      } else {
+        audio.playExpLevelUp();
+        if (e.id === localId) hud.flashExp('levelup');
+      }
+      break;
     case 'shock':
       break;
   }
@@ -458,6 +562,7 @@ function handleSnapshot(snap: Snapshot, recvSec: number): void {
   const localSnap = snap.players.find((p) => p.id === localId);
   if (localSnap) {
     touch.updateCooldown(localSnap.alive ? localSnap.dashCd : 0, getTierBalance(localSnap.tier).dashCooldown);
+    touch.updateBoost(localSnap.exp ?? 0);
   }
 
   for (let i = 0; i < snap.events.length; i++) {
@@ -684,6 +789,7 @@ function frame(nowMs: number): void {
   localInput.aim = built.aim;
   localInput.attack = built.attack;
   localInput.dashSeq = built.dashSeq;
+  localInput.sprint = built.sprint === true;
   // Always publish the frame (neutral while paused/menu) so remote matches stay live.
   s.setInput(localInput);
   renderer.setLocalInput(localId, {
@@ -696,14 +802,27 @@ function frame(nowMs: number): void {
 }
 
 // ── Global events ─────────────────────────────────────────────────────────────
-function onResize(): void {
-  renderer.resize(window.innerWidth, window.innerHeight);
-  applyTouchMode();
+let resizeRaf = 0;
+function scheduleResize(): void {
+  if (resizeRaf !== 0) return;
+  resizeRaf = window.requestAnimationFrame(() => {
+    resizeRaf = 0;
+    applyLayout();
+  });
 }
-window.addEventListener('resize', onResize);
+
+window.addEventListener('resize', () => applyLayout());
 window.addEventListener('orientationchange', () => {
-  window.setTimeout(onResize, 120);
+  applyLayout();
+  window.setTimeout(applyLayout, 120);
+  window.setTimeout(applyLayout, 360);
 });
+if (typeof ResizeObserver !== 'undefined') {
+  // Theo dõi viewport thật (thanh địa chỉ / bàn phím ảo / xoay màn hình) và canvas.
+  const ro = new ResizeObserver(() => scheduleResize());
+  ro.observe(document.documentElement);
+}
+window.visualViewport?.addEventListener('resize', scheduleResize);
 
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
@@ -727,7 +846,7 @@ window.addEventListener('keydown', unlockAudio, { capture: true });
 window.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'touch' && !hadTouch) {
     hadTouch = true;
-    applyTouchMode();
+    applyLayout();
   }
 }, { capture: true, passive: true });
 
@@ -764,7 +883,7 @@ window.addEventListener('beforeunload', () => {
 
 // ── Boot ──────────────────────────────────────────────────────────────────────
 document.body.dataset.screen = 'menu';
-onResize();
+applyLayout();
 renderer.setPaused(true);
 menu.show();
 menu.setMuted(settings.muted);
@@ -786,6 +905,7 @@ declare global {
       readonly latestSnapshot: () => Snapshot | null;
       readonly fps: () => number;
       readonly grantXp: (amount: number) => boolean;
+      readonly grantExp: (amount: number) => boolean;
       readonly spawnPickup: (kind: PickupKind, offset?: number) => boolean;
       readonly renderPos: () => { x: number; y: number } | null;
     };
@@ -801,6 +921,7 @@ window.__evowars = {
   latestSnapshot: () => session?.latestSnapshot ?? null,
   fps: () => fpsProbe,
   grantXp: (amount: number) => session?.debugGrantXp(amount) ?? false,
+  grantExp: (amount: number) => session?.debugGrantExp(amount) ?? false,
   spawnPickup: (kind: PickupKind, offset = 84) => session?.debugSpawnPickup(kind, offset) ?? false,
   renderPos: () => renderer.localVisualPosition,
 };

@@ -349,6 +349,30 @@ export class AudioEngine {
     });
   }
 
+  /** Tiếng trừ EXP ngắn (Lướt / Tăng tốc). */
+  playExpSpend(): void {
+    if (!this.ready() || this.throttled('exp-spend', 90)) return;
+    this.tone({ freq: 880, to: 440, dur: 0.12, type: 'triangle', gain: 0.07, attack: 0.005 });
+    this.tone({ freq: 660, to: 330, dur: 0.1, type: 'sine', gain: 0.045, delay: 0.03 });
+  }
+
+  /** Chuông nhỏ khi EXP đầy → lên cấp EXP. */
+  playExpLevelUp(): void {
+    if (!this.ready() || this.throttled('exp-levelup', 200)) return;
+    const seq = [783.99, 987.77, 1174.66, 1567.98];
+    seq.forEach((f, i) => {
+      this.tone({ freq: f, dur: 0.22, type: 'sine', gain: 0.085, delay: i * 0.055, attack: 0.008 });
+    });
+    this.tone({ freq: 392, dur: 0.3, type: 'triangle', gain: 0.05, delay: 0.04 });
+  }
+
+  /** Tiếng "tịch" trầm khi bấm Lướt mà không đủ EXP. */
+  playExpDeny(): void {
+    if (!this.ready() || this.throttled('exp-deny', 140)) return;
+    this.tone({ freq: 190, to: 130, dur: 0.13, type: 'sawtooth', gain: 0.06, attack: 0.004 });
+    this.tone({ freq: 110, dur: 0.1, type: 'square', gain: 0.03, delay: 0.05 });
+  }
+
   playNotice(): void {
     if (!this.ready() || this.throttled('notice', 180)) return;
     this.tone({ freq: 659.25, dur: 0.16, type: 'sine', gain: 0.07 });

@@ -57,15 +57,24 @@
 }
 
 html,
-body {
+body,
+#game-root {
+  width: 100%;
+  height: 100dvh;
   margin: 0;
   padding: 0;
-  width: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background: #050816;
+}
+
+html,
+body {
   height: 100%;
   height: 100dvh;
-  overflow: hidden;
-  touch-action: none;
-  overscroll-behavior: none;
   background: var(--void);
   color: var(--text);
   font-family: var(--font);
@@ -73,23 +82,34 @@ body {
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  overscroll-behavior: none;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
 }
 
-#app {
+#game-root {
   position: fixed;
   inset: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
   overflow: hidden;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* Xoay cưỡng bức 90° trên điện thoại cầm dọc: JS đặt width/height/transform theo pixel thật. */
+#game-root.force-landscape {
+  inset: auto;
+  left: 0;
+  top: 0;
+  transform-origin: top left;
+  will-change: transform;
+}
+
+.arena-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 button,

@@ -9,6 +9,7 @@ export const EMPTY_INPUT: Readonly<ClientInput> = Object.freeze({
   aim: 0,
   attack: false,
   dashSeq: 0,
+  sprint: false,
 });
 
 /**
@@ -36,7 +37,10 @@ export function sanitizeInput(raw: unknown, fallback: ClientInput = EMPTY_INPUT)
   const seq = Number.isFinite(seqRaw) ? Math.max(0, Math.floor(seqRaw)) : fallback.seq;
   const dashRaw = Number(r.dashSeq);
   const dashSeq = Number.isFinite(dashRaw) ? Math.max(0, Math.floor(dashRaw)) : fallback.dashSeq;
-  return { seq, moveX: mx, moveY: my, aim, attack: r.attack === true, dashSeq };
+  return {
+    seq, moveX: mx, moveY: my, aim, attack: r.attack === true, dashSeq,
+    sprint: r.sprint === true,
+  };
 }
 
 /** Normalize an analog stick vector (already expected in -1..1). */

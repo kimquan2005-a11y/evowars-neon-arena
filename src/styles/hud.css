@@ -743,3 +743,91 @@
 .death-overlay.eliminated .death-title {
   text-shadow: 0 0 22px rgba(155, 92, 255, 0.7);
 }
+
+/* ── EXP: tài nguyên tiêu hao cho Lướt / Tăng tốc ───────────────────────────── */
+.exp-bar .hud-bar-track {
+  height: 8px;
+}
+
+.exp-fill {
+  background: linear-gradient(90deg, #ffb347, #ffd166);
+  box-shadow: 0 0 10px rgba(255, 179, 71, 0.45);
+}
+
+.exp-bar .exp-num {
+  min-width: 74px;
+  font-size: 9.5px;
+  color: #ffe3a3;
+  white-space: nowrap;
+}
+
+.exp-bar.sprinting .exp-fill {
+  filter: brightness(1.3) saturate(1.25);
+}
+
+.exp-bar.no-exp .exp-fill {
+  background: linear-gradient(90deg, #6b3b3f, #8b4a4a);
+  box-shadow: none;
+  opacity: 0.6;
+}
+
+.exp-bar.no-exp .exp-num {
+  color: #ff8f9e;
+}
+
+.exp-bar.flash-spend .exp-fill {
+  animation: exp-spend-flash 0.3s ease-out;
+}
+
+.exp-bar.flash-spend .exp-num {
+  color: #ffb347;
+}
+
+.exp-bar.flash-deny .exp-fill {
+  animation: exp-deny-flash 0.25s ease-out;
+  background: linear-gradient(90deg, #ff3b5c, #ff7a8f);
+}
+
+.exp-bar.flash-deny .exp-num {
+  color: #ff3b5c;
+}
+
+.exp-bar.flash-levelup .exp-fill {
+  animation: exp-levelup-flash 0.55s ease-out;
+}
+
+.exp-bar.flash-levelup .exp-num {
+  color: #fff3c4;
+}
+
+@keyframes exp-spend-flash {
+  0% { filter: brightness(2.1); }
+  100% { filter: brightness(1); }
+}
+
+@keyframes exp-deny-flash {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-3px); }
+  75% { transform: translateX(3px); }
+}
+
+@keyframes exp-levelup-flash {
+  0% { filter: brightness(2.5); box-shadow: 0 0 22px #ffd166; }
+  100% { filter: brightness(1); }
+}
+
+/* Nút ↻ xoay ngang: chỉ hiện khi đang ở chế độ cảm ứng */
+.hud-util-btn.rotate-btn {
+  display: none;
+  gap: 1px;
+}
+
+body[data-touch='on'] .hud-util-btn.rotate-btn {
+  display: inline-flex;
+}
+
+.rotate-btn .rotate-label {
+  font-size: 11px;
+  font-weight: 900;
+  line-height: 1;
+}

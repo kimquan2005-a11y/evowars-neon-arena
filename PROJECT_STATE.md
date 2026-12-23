@@ -3,12 +3,12 @@
 > Luôn đọc file này đầu tiên khi tiếp tục phiên làm việc. Cập nhật sau mỗi giai đoạn.
 
 ## Trạng thái tổng
-- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** (mã nguồn + nâng cấp + tối ưu chuyển động + đợt nâng cấp brief mới: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy — đã commit, push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/).
+- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** (mã nguồn + nâng cấp + tối ưu chuyển động + đợt nâng cấp brief mới: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy + đợt **EXP tiêu hao / tách thân–vũ khí / mobile tự xoay ngang** — đã commit, push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/).
 - Typecheck: **PASS** (`npm run typecheck`).
 - Build: **PASS** (`npm run build` → `dist/`, `base: './'`).
 - Smoke tests (Playwright headless Chromium):
-  - `node tests/smoke.mjs solo` → **12/12 PASS**.
-  - `node tests/smoke.mjs mobile` → **22/22 PASS**.
+  - `node tests/smoke.mjs solo` → **12/12 PASS** (lobby, vào trận, di chuyển, dash, pause, respawn chờ nút `.ready` lâu hơn do headless chậm, results, chơi lại, console sạch).
+  - `node tests/smoke.mjs mobile` → **25/25 PASS** (giảm bot về 0 trong lobby — solo tự thêm 1 đối thủ tối thiểu; thêm check EXP khởi đầu 40/100 + HUD `EXP: 40/100`; tự xoay ngang, joystick đa điểm, chém/lướt, dash tốn 25 EXP bật cooldown, HUD không chồng lấn).
   - `node tests/smoke.mjs p2p` → **12/12 PASS** (2 context, PeerJS cloud thật).
 - Server tùy chọn (`server/`): mã nguồn hoàn chỉnh, **chưa cài dependency / chưa smoke-test** trong phiên này.
 - Deploy: **đã deploy** — repo công khai `https://github.com/kimquan2005-a11y/evowars-neon-arena` (nhánh `main`), bản chạy tại `https://kimquan2005-a11y.github.io/evowars-neon-arena/` (nhánh `gh-pages`, kiểm tra live: menu + tạo phòng P2P `prod` + guest vào phòng qua link mời + đồng bộ vị trí, 0 console error).
@@ -18,7 +18,7 @@
 - Frontend: Vite + TypeScript strict + Canvas 2D thuần (không PixiJS), PeerJS (WebRTC DataChannel), Socket.io client (tùy chọn).
 - Mô hình mạng: Host-Authoritative. Logic mô phỏng thuần nằm ở `src/core/simulation.ts` + `src/core/RoomAuthority.ts`, dùng chung cho host P2P trong browser và server Node tùy chọn.
 - Signaling P2P: PeerJS cloud (`0.peerjs.com`) + STUN Google/Cloudflare + TURN tùy chọn qua `VITE_TURN_*`. Peer id: host `evowars-v2-<env>-<CODE>`, client `evowars-v2-<env>-c-<clientId>`.
-- Giao thức `PROTOCOL_VERSION = 2`: client chỉ gửi `ClientInput` (`seq, moveX, moveY, aim, attack, dashSeq`); host trả `Snapshot` 15 Hz kèm `ack` (input seq đã áp dụng của từng người chơi) và event.
+- Giao thức `PROTOCOL_VERSION = 2`: client chỉ gửi `ClientInput` (`seq, moveX, moveY, aim, attack, dashSeq, sprint?`); host trả `Snapshot` 15 Hz kèm `ack` (input seq đã áp dụng của từng người chơi) và event. Các trường mới (`sprint`, `exp`, `maxExp`, `totalExp`, `weaponAngle`, `atk`, `sprinting`) là additive, phía đọc luôn có mặc định.
 - Server tùy chọn: `server/src/index.ts` (Socket.io, tái sử dụng `RoomAuthority`, có `transferHost` khi host rời).
 
 ## Chuyển động (tối ưu gần nhất)
@@ -45,7 +45,7 @@
 
 ## Nhật ký giai đoạn
 - **G0–G5**: hoàn tất (shared → core/simulation/RoomAuthority/bots → renderer/VFX/camera → network adapters + RoomSession → UI/HUD/lobby/touch/audio).
-- **G6–G7 (nâng cấp + chuyển động)**: hoàn tất phần mã, typecheck/build pass, 3 bộ smoke pass (solo 12, mobile 22, p2p 12).
+- **G6–G7 (nâng cấp + chuyển động)**: hoàn tất phần mã, typecheck/build pass; sau đợt EXP/FIX-4/FIX-5: smoke solo 12/12, mobile 25/25, p2p 12/12.
 - **Sửa lỗi layer UI**: `main.ts` đặt id layer đúng `#hud-layer`/`#overlay-layer`/... để CSS xếp lớp đúng (overlay luôn trên HUD, kể cả khi nhân vật chết).
 
 ## Đợt nâng cấp brief mới (đã triển khai)
@@ -57,6 +57,41 @@
 - **D14 PWA**: `public/sw.js` (cache-first asset cùng origin, network-first trang, cache `neon-arena-v1`), đăng ký ở `import.meta.env.PROD`; `manifest.webmanifest` (`display: standalone`, `start_url: './'`), theme-color/apple-touch-icon trong `index.html`.
 - **D15 Deploy/docs**: `package.json` thêm `deploy:vercel`, `deploy:netlify`, `deploy:gh-pages`; README bổ sung LAN Wi-Fi, PWA, deploy đa nền tảng.
 - **Không áp dụng (do xung đột brief React/5 cấp với codebase TS/12 cấp)**: viết lại React/.jsx, thay 5 cấp + bảng 5 cấp, one-hit-kill mặc định, death level-down, mode Duel/Team, rank T6/T4/T2, timed buff spawner — giữ nguyên gameplay 12 cấp hiện có để không phá vỡ test/P2P.
+
+## Đợt nâng cấp EXP tiêu hao + FIX-4 + FIX-5
+
+### NEW-1 — Tài nguyên EXP tiêu hao (Lướt / Tăng tốc)
+- Hằng số trong `src/shared/balance.ts`: `EXP_CONFIG = { expPerKill: 40, expPerHit: 10, expPerBuff: 15, maxExpBase: 100, maxExpPerLevel: 30, dashExpCost: 25, sprintExpPerSec: 18, minExpToBoost: 10, initialExp: 40 }`, `INITIAL_EXP = 40`, `SPRINT_SPEED_MULT = 1.38`, `maxExpForTier(tier) = 100 + tier * 30` (tier 0-based → cấp 1..12: 100..430).
+- `PlayerSnapshot`/`SimPlayer` thêm `exp`, `maxExp`, `totalExp`, `sprinting` (additive; đọc mặc định `exp ?? 0`, `maxExp ?? 100`). `ClientInput` thêm `sprint?` (host chỉ đọc boolean).
+- `src/core/Player.ts`: `applyExpGain` (cộng EXP, tràn `maxExp` → lên cấp qua `applyXpToPlayer`, giữ phần dư, tăng chỉ số + hồi phần HP chênh theo bảng cấp, `xp = max(xp, cumulativeXpForTier(tier))`), `spendExp` (trừ EXP, kẹp ≥ 0, **không bao giờ tụt cấp**), reset EXP = 0 khi chết/respawn.
+- `src/core/simulation.ts`: EXP cộng khi trúng đòn (+10, mỗi mục tiêu 1 lần/đòn), khi hạ gục (+40, chỉ killer hợp lệ), khi nhặt buff (+15, mọi pickup không phải XP orb); dash yêu cầu `exp >= 10` và trừ 25; giữ sprint khi đang di chuyển tốn 18 EXP/s (×1.38 tốc độ), hết EXP dừng ngay; từ chối dash khi thiếu EXP (không cooldown, phát event `exp` deny). Chết: EXP = 0. Không tiêu EXP khi chết/không active.
+- `src/core/Bot.ts`: bot chỉ dash khi đủ EXP (`>= dashExpCost`/ngưỡng), ưu tiên nhặt XP orb/buff để hồi EXP.
+- HUD (`src/ui/Hud.ts`, `hud.css`): thanh EXP vàng cam dưới HP (`EXP: x/y`, fill theo tỉ lệ, trạng thái `.no-exp` đỏ khi < 10, `.sprinting` khi tăng tốc), flash `flash-spend` / `flash-deny` / `flash-levelup`, dòng `-25 EXP` / `THIẾU EXP` nổi lên; cập nhật DOM tiết chế (so sánh trước khi ghi, ≤ 10 lần/giây).
+- Mobile (`TouchControls.ts`): nút LƯỚT ghi `-25 EXP`, chạm nhanh (< 0.32s) = Lướt, giữ (≥ 0.32s) = Tăng tốc; khi `exp < 10` nút mờ (`opacity 0.45`), đổi nhãn `THIẾU EXP`, `aria-disabled="true"`, bấm bị từ chối + flash đỏ. PC (`InputController.ts`): `Space` luôn Lướt; `Shift`/`K` chạm nhanh (< 0.28s, kích hoạt lúc nhả) = Lướt, giữ ≥ 0.28s = Tăng tốc.
+- Âm thanh (`AudioEngine.ts`): tiếng tiêu EXP ngắn đi xuống, chuông lên cấp, tiếng từ chối khi thiếu EXP.
+- Debug hook: `window.__evowars.grantExp(amount)` (host) để kiểm thử.
+- Tài liệu: README nêu rõ **"Dùng nút LƯỚT/TĂNG TỐC sẽ tiêu hao EXP; hạ gục địch và ăn buff để hồi EXP"**.
+
+### FIX-4 — Vừa chạy vừa chém mượt, tách thân/vũ khí, tối ưu vòng lặp render
+- **Thân tách khỏi vũ khí**: `angle` (thân) quay theo hướng di chuyển khi đang chạy, theo hướng ngắm khi đứng yên; `weaponAngle` (vũ khí + slash arc) theo hướng ngắm/vung kiếm. Snapshot thêm `weaponAngle`, `atk` (`idle|windup|active|recovery`). `drawPlayer` dùng `angle`; `drawWeapon`/VFX dùng `weaponAngle`.
+- **Không khựng khi chém**: `tickMovement` không nhân hệ số 0 khi bắt đầu chém; `vx/vy` phản hồi mượt `vx += (targetVx - vx) * min(1, dt * 18)`; vận tốc/dash/slash không bị reset khi chém; đẩy tách va chạm (impulse 0.25–0.4) thay vì dồn cứng.
+- **Đa điểm mobile**: joystick + Chém + Lướt độc lập theo `pointerId`, không gọi `preventDefault()` cướp chạm, không reset `input.x/y` khi bấm nút; `touch-action: none`, `user-select: none`, `-webkit-user-select: none` trên canvas/controls.
+- **Hiệu năng**: gradient cache (`cachedLinearGradient`/`cachedRadialGradient` trong `RenderUtils.ts`, key theo id + toạ độ + stops, giới hạn 512) — không tạo gradient mới trong vòng lặp từng entity; `shadowBlur` hạn chế (bỏ cho số đông bot/particle); sort leaderboard ≤ mỗi 150ms; `dt = min((now - last)/1000, 0.033)`, bỏ qua frame `dt > 0.05`; HUD throttle 100ms; `ResizeObserver` cho canvas; particle pool tái sử dụng ≤ 600 desktop / ≤ 250 mobile.
+
+### FIX-5 — Mobile mặc định xoay ngang
+- `manifest.webmanifest` thêm `"orientation": "landscape"`.
+- `#game-root` bọc toàn bộ game; `html, body, #game-root { width: 100%; height: 100dvh; overflow: hidden; overscroll-behavior: none; touch-action: none; user-select: none; background: #050816 }`, `canvas { display:block; width:100%; height:100% }`.
+- `main.ts`: `applyLayout()` khi thiết bị cảm ứng (`pointer: coarse` hoặc đã từng chạm) và màn hình dọc (`innerHeight > innerWidth`) → `.force-landscape` (CSS `transform: translate(vw,0) rotate(90deg)` origin top-left, JS đặt root rộng = `innerHeight`px, cao = `innerWidth`px); canvas/DPR/camera/joystick/nút tính lại theo kích thước logic; toạ độ chạm quy đổi hướng xoay (`TouchControls.toLocal`); kích hoạt lại bằng `resize`, `orientationchange`, `ResizeObserver`, `visualViewport`, `pointerdown` cảm ứng.
+- Khi xoay ngang thật → gỡ `.force-landscape` và trở về layout thường.
+- Nút **↻ Xoay ngang** nhỏ trên HUD (chỉ hiện trên thiết bị cảm ứng, `aria-label="Xoay ngang màn hình"`): gọi `requestFullscreen()` + `screen.orientation.lock('landscape')` (bỏ qua lỗi nếu trình duyệt chặn); nếu không lock được thì khung tự xoay vẫn chạy.
+- README bổ sung hướng dẫn mobile LAN tự xoay / nút ↻.
+
+### Kiểm chứng đợt này
+- `npm run typecheck` PASS; `npm run build` PASS (104 modules, `base: './'`).
+- Kiểm tra mô phỏng tất định (script tạm, đã xoá trước commit): **53/53 PASS** — EXP ban đầu 40/100, Lướt trừ 25 (kẹp ≥0), thiếu EXP < 10 từ chối không cooldown, Tăng tốc ×1.38 tốn 18 EXP/s và dừng khi hết EXP, không tiêu khi chết, +10 EXP/đòn trúng (1 lần/mục tiêu/đòn), +40 EXP/kill (chỉ killer hợp lệ), +15 EXP/buff (trừ orb XP), tràn EXP lên cấp giữ phần dư + tăng maxExp 30 + hồi HP + `xp` sàn theo cấp, tiêu EXP không tụt cấp, chết reset EXP = 0; `weaponAngle` tách khỏi `angle` (thân theo hướng chạy, vũ khí theo hướng ngắm/vung), `tickMovement` không dừng khi chém; Bot chỉ dash khi đủ EXP.
+- Kiểm chứng live Playwright trên phòng P2P thật 2 người · 0 bot (script tạm, đã xoá trước commit): **40/40 PASS** — desktop 20 (EXP 40→15→0, từ chối ở 0, HUD `EXP: x/y` + màu cam/đỏ, `grantExp(115)` lên cấp overflow 15/maxExp 130/xp 60/HP 125, Tăng tốc Shift giữ tốc độ 334 so với 242 px/s và tiêu hao 18/s theo tick mô phỏng, nhả dừng tiêu, Shift tap = Lướt −25; FIX-4 vừa chạy vừa giữ chém tốc độ 242 px/s không giảm, body 13/13 theo hướng chạy, `weaponAngle` lệch tới 2.01 rad; manifest landscape; console sạch); mobile dọc 390×844 → `.force-landscape` 844×390 (CSS `matrix(0,1,-1,0,390,0)`, canvas 1688×780, DPR 2, không tràn), nút ↻ có nhãn/aria và bấm không crash, nút LƯỚT `-25 EXP` → `THIẾU EXP` (opacity 0.45, `aria-disabled=true`), đa điểm joystick + LƯỚT giữ ≥ 320ms → `sprinting=true`, tốc độ 331 px/s, tiêu hao 45 EXP / 2.53s mô phỏng (kỳ vọng 45.6), nhả dừng, console sạch (16/16); mobile ngang 844×390 không forced, nút Chém/Lướt + thanh EXP trong màn hình, tap LƯỚT −25, console sạch (4/4).
+- Smoke tests Playwright: `node tests/smoke.mjs solo` **12/12 PASS**, `mobile` **25/25 PASS**, `p2p` **12/12 PASS** (console sạch; mobile giảm lobby về 0 bot để bot không ngắt phép đo joystick/dash — solo tự thêm tối thiểu 1 đối thủ khi 0 bot; chờ nút hồi sinh `.ready` tới 20s vì headless chậm hơn đồng hồ thật; thêm check EXP khởi đầu 40/100 + HUD `EXP: 40/100` và lobby giảm được về 0 bot).
+- Giới hạn: headless dùng SwiftShader (~10–17 FPS) nên tốc độ/tiêu hao đo theo **tick mô phỏng** (không theo đồng hồ thực); cảm giác 60 FPS trên GPU thật chưa đo được trong môi trường này. Đoạn đóng guest → host dọn entity sau ~10s vẫn giữ `players.length = 2` trong lúc đo.
 
 ## Việc tiếp theo
 1. ~~Khởi tạo git repo, commit, tạo repo GitHub `kimquan2005-a11y/evowars-neon-arena`, push `main`.~~ (xong)

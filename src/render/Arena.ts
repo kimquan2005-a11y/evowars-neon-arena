@@ -4,7 +4,35 @@ import {
   BLOOD, CYAN, EMBER, ICE, MAGENTA, NIGHT, TOXIC, VIOLET, VOID, WHITE, withAlpha,
 } from './palette';
 import { arenaTone } from './palette';
-import { TAU, drawGlow, fillPolygon, polygonPath } from './RenderUtils';
+import { TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, fillPolygon, polygonPath } from './RenderUtils';
+
+// Hình tĩnh dùng lại mỗi frame (tránh cấp phát mảng trong vòng vẽ).
+const SIGIL_TRI: ReadonlyArray<readonly [number, number]> = [0, 1, 2].map((i) => {
+  const a = (i / 3) * TAU - Math.PI / 2;
+  return [Math.cos(a) * 170, Math.sin(a) * 170] as const;
+});
+const SIGIL_DIAMOND: ReadonlyArray<readonly [number, number]> = [0, 1, 2, 3].map((i) => {
+  const a = (i / 4) * TAU + Math.PI / 4;
+  return [Math.cos(a) * 250, Math.sin(a) * 250] as const;
+});
+const FLOOR_RINGS: readonly number[] = [300, 690, 1080, 1400];
+const EMBER_COLORS: readonly string[] = [EMBER, CYAN, VIOLET, MAGENTA];
+const SHARD_PTS: ReadonlyArray<readonly [number, number]> = [[0, -8], [5, 0], [0, 8], [-5, 0]];
+const crystalPoly = new Map<number, Array<[number, number]>>();
+function crystalPoints(r: number): Array<[number, number]> {
+  let pts = crystalPoly.get(r);
+  if (pts) return pts;
+  pts = [
+    [-r * 0.46, 10],
+    [-r * 0.28, -r * 0.5],
+    [-10, -r * 1.25],
+    [r * 0.36, -r * 0.42],
+    [r * 0.48, 12],
+    [0, r * 0.42],
+  ];
+  crystalPoly.set(r, pts);
+  return pts;
+}
 
 interface Rune {
   x: number;
@@ -118,10 +146,11 @@ export class ArenaRenderer {
 
   /** Screen-space deep-void backdrop drawn before the camera transform. */
   drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, time: number): void {
-    const g = ctx.createLinearGradient(0, 0, 0, h);
-    g.addColorStop(0, VOID);
-    g.addColorStop(0.55, NIGHT);
-    g.addColorStop(1, arenaTone().backdropEnd);
+    const g = cachedLinearGradient(ctx, 'backdrop', 0, 0, 0, h, [
+      [0, VOID],
+      [0.55, NIGHT],
+      [1, arenaTone().backdropEnd],
+    ]);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     // Slow drifting nebula pools for depth behind the arena.
@@ -146,12 +175,13 @@ export class ArenaRenderer {
     const tone = arenaTone();
 
     // Arena disc with a deep radial gradient (center luminous violet → abyss rim).
-    const disc = ctx.createRadialGradient(0, 0, 0, 0, 0, ARENA_RADIUS);
-    disc.addColorStop(0, tone.discCenter);
-    disc.addColorStop(0.32, tone.discMid);
-    disc.addColorStop(0.72, tone.discDeep);
-    disc.addColorStop(0.94, tone.discEdge);
-    disc.addColorStop(1, tone.discRim);
+    const disc = cachedRadialGradient(ctx, 'floor-disc', 0, 0, 0, 0, 0, ARENA_RADIUS, [
+      [0, tone.discCenter],
+      [0.32, tone.discMid],
+      [0.72, tone.discDeep],
+      [0.94, tone.discEdge],
+      [1, tone.discRim],
+    ]);
     circle(ctx, 0, 0, ARENA_RADIUS);
     ctx.fillStyle = disc;
     ctx.fill();
@@ -166,9 +196,8 @@ export class ArenaRenderer {
 
     // Concentric floor rings.
     ctx.lineWidth = 2;
-    const rings = [300, 690, 1080, 1400];
-    for (let i = 0; i < rings.length; i++) {
-      circle(ctx, 0, 0, rings[i]!);
+    for (let i = 0; i < FLOOR_RINGS.length; i++) {
+      circle(ctx, 0, 0, FLOOR_RINGS[i]!);
       ctx.strokeStyle = withAlpha(i % 2 === 0 ? VIOLET : CYAN, i === 3 ? 0.13 : 0.1);
       ctx.stroke();
     }
@@ -267,11 +296,14 @@ export class ArenaRenderer {
 
     // Sudden death: the arena beyond the safe ring burns crimson.
     if (isSudden) {
-      const inner = Math.max(0, safeRadius - 70);
-      const g = ctx.createRadialGradient(0, 0, inner, 0, 0, ARENA_RADIUS);
-      g.addColorStop(0, 'rgba(255,59,92,0)');
-      g.addColorStop(clampGrad((safeRadius + 20) / ARENA_RADIUS), withAlpha(BLOOD, 0.14));
-      g.addColorStop(1, withAlpha(BLOOD, 0.36));
+      // Lượng tử hoá safeRadius để cache gradient theo bước 24px (không tạo mới mỗi frame).
+      const qSafe = Math.max(0, Math.min(ARENA_RADIUS, Math.round(safeRadius / 24) * 24));
+      const inner = Math.max(0, qSafe - 70);
+      const g = cachedRadialGradient(ctx, 'sudden-burn', 0, 0, inner, 0, 0, ARENA_RADIUS, [
+        [0, 'rgba(255,59,92,0)'],
+        [clampGrad((qSafe + 20) / ARENA_RADIUS), withAlpha(BLOOD, 0.14)],
+        [1, withAlpha(BLOOD, 0.36)],
+      ]);
       ctx.fillStyle = g;
       ctx.fillRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
       // Pulsing edge.
@@ -347,20 +379,14 @@ export class ArenaRenderer {
     ctx.rotate(rot);
     ctx.strokeStyle = withAlpha(CYAN, 0.28);
     ctx.lineWidth = 3;
-    polygonPath(ctx, [0, 1, 2].map((i) => {
-      const a = (i / 3) * TAU - Math.PI / 2;
-      return [Math.cos(a) * 170, Math.sin(a) * 170] as [number, number];
-    }));
+    polygonPath(ctx, SIGIL_TRI);
     ctx.stroke();
     ctx.restore();
     ctx.save();
     ctx.rotate(-rot * 1.4);
     ctx.strokeStyle = withAlpha(VIOLET, 0.3);
     ctx.lineWidth = 2.5;
-    polygonPath(ctx, [0, 1, 2, 3].map((i) => {
-      const a = (i / 4) * TAU + Math.PI / 4;
-      return [Math.cos(a) * 250, Math.sin(a) * 250] as [number, number];
-    }));
+    polygonPath(ctx, SIGIL_DIAMOND);
     ctx.stroke();
     ctx.restore();
     circle(ctx, 0, 0, 96);
@@ -434,10 +460,11 @@ export class ArenaRenderer {
       ctx.fill();
 
       // Base disc.
-      const base = ctx.createRadialGradient(-12, -16, 4, 0, 0, py.r);
-      base.addColorStop(0, tone.pylonTop);
-      base.addColorStop(0.6, tone.pylonMid);
-      base.addColorStop(1, tone.pylonBase);
+      const base = cachedRadialGradient(ctx, 'pylon-base', -12, -16, 4, 0, 0, py.r, [
+        [0, tone.pylonTop],
+        [0.6, tone.pylonMid],
+        [1, tone.pylonBase],
+      ]);
       circle(ctx, 0, 0, py.r);
       ctx.fillStyle = base;
       ctx.fill();
@@ -460,18 +487,12 @@ export class ArenaRenderer {
       drawGlow(ctx, -8, -20, py.r * 2.1, color, 0.28 + pulse * 0.18);
       const tipX = -10;
       const tipY = -py.r * 1.25;
-      const crystal: Array<[number, number]> = [
-        [-py.r * 0.46, 10],
-        [-py.r * 0.28, -py.r * 0.5],
-        [tipX, tipY],
-        [py.r * 0.36, -py.r * 0.42],
-        [py.r * 0.48, 12],
-        [0, py.r * 0.42],
-      ];
-      const cg = ctx.createLinearGradient(-py.r, tipY, py.r, py.r);
-      cg.addColorStop(0, withAlpha(color, 0.92));
-      cg.addColorStop(0.45, withAlpha(color, 0.42));
-      cg.addColorStop(1, tone.crystalBase);
+      const crystal = crystalPoints(py.r);
+      const cg = cachedLinearGradient(ctx, 'pylon-crystal', -py.r, tipY, py.r, py.r, [
+        [0, withAlpha(color, 0.92)],
+        [0.45, withAlpha(color, 0.42)],
+        [1, tone.crystalBase],
+      ]);
       fillPolygon(ctx, crystal, cg);
       ctx.strokeStyle = withAlpha(ICE, 0.82);
       ctx.lineWidth = 2.2;
@@ -509,7 +530,7 @@ export class ArenaRenderer {
         ctx.save();
         ctx.translate(sx, sy);
         ctx.rotate(a * 2);
-        fillPolygon(ctx, [[0, -8], [5, 0], [0, 8], [-5, 0]], withAlpha(WHITE, 0.85));
+        fillPolygon(ctx, SHARD_PTS, withAlpha(WHITE, 0.85));
         drawGlow(ctx, 0, 0, 22, color, 0.7);
         ctx.restore();
       }
@@ -521,7 +542,6 @@ export class ArenaRenderer {
   drawScreenEmbers(ctx: CanvasRenderingContext2D, w: number, h: number, time: number, budget: number): void {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    const colors = [EMBER, CYAN, VIOLET, MAGENTA];
     for (let i = 0; i < budget; i++) {
       const seed = i * 12.9898;
       const baseX = ((Math.sin(seed) * 43758.5453) % 1 + 1) % 1;
@@ -534,7 +554,7 @@ export class ArenaRenderer {
       const px = x * w + Math.sin(time * 0.9 + i) * 14;
       const py = y * h;
       ctx.globalAlpha = 0.28 + twinkle * 0.42;
-      const color = colors[i % colors.length]!;
+      const color = EMBER_COLORS[i % EMBER_COLORS.length]!;
       ctx.fillStyle = color;
       ctx.beginPath();
       ctx.arc(px, py, size * 0.55, 0, TAU);

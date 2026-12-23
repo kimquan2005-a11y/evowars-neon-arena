@@ -86,6 +86,8 @@ export interface ClientInput {
   attack: boolean;
   /** Monotonic counter; the host triggers one dash per new value. */
   dashSeq: number;
+  /** Giữ nút Tăng tốc (tốn EXP/giây); tùy chọn để tương thích ngược. */
+  sprint?: boolean;
 }
 
 /** Alias kept for the shared contract naming. */
@@ -127,6 +129,14 @@ export interface PlayerSnapshot {
   combo: number;
   /** 0 = không có combo chém, 2/3 = số nhát liên tiếp (HUD "Combo x2/x3"). */
   slashCombo?: number;
+  /** EXP tiêu hao (thanh vàng cam) cho Lướt / Tăng tốc. */
+  exp?: number;
+  maxExp?: number;
+  totalExp?: number;
+  /** Đang giữ tăng tốc (tốn EXP mỗi giây). */
+  sprinting?: boolean;
+  /** Góc vũ khí riêng, tách khỏi hướng thân (body angle) để vừa chạy vừa chém. */
+  weaponAngle?: number;
   alive: boolean;
   score: number;
   x: number;
@@ -192,7 +202,9 @@ export type GameEvent =
   | { e: 'shock'; x: number; y: number; radius: number; color: string; kind: ShockKind }
   | { e: 'lightning'; x: number; y: number; pts: number[]; color: string; aura: string }
   | { e: 'blink'; id: string; x0: number; y0: number; x: number; y: number; tier: number; color: string; aura: string }
-  | { e: 'phoenix'; id: string; x: number; y: number; tier: number; color: string; aura: string };
+  | { e: 'phoenix'; id: string; x: number; y: number; tier: number; color: string; aura: string }
+  /** Tiêu EXP (lướt/tăng tốc) hoặc bị từ chối vì thiếu EXP; `amount` dương = đã tiêu. */
+  | { e: 'exp'; kind: 'spend' | 'deny' | 'levelup'; id: string; x: number; y: number; amount: number; level?: number; color?: string; aura?: string };
 
 export interface MatchResult {
   rank: number;
@@ -239,6 +251,7 @@ export interface StoredInput {
   aim: number;
   attack: boolean;
   dashSeq: number;
+  sprint?: boolean;
 }
 
 export interface ResultSummary {

@@ -176,6 +176,10 @@ export class RoomAuthority {
     return true;
   }
 
+  debugGrantExp(clientId: string, amount: number): boolean {
+    return this.sim?.debugGrantExp(clientId, amount) ?? false;
+  }
+
   debugSpawnPickup(clientId: string, kind: PickupKind, offset = 84): boolean {
     const p = this.sim?.players.get(clientId);
     if (!this.sim || !p) return false;
@@ -347,7 +351,7 @@ export class RoomAuthority {
       h.connected = false;
       h.disconnectedAt = this.now;
       // Freeze the fighter while the slot is held during the reconnect grace window.
-      this.sim.setInput(clientId, { seq: (this.lastInputSeq.get(clientId) ?? 0) + 1, moveX: 0, moveY: 0, aim: 0, attack: false, dashSeq: 0 });
+      this.sim.setInput(clientId, { seq: (this.lastInputSeq.get(clientId) ?? 0) + 1, moveX: 0, moveY: 0, aim: 0, attack: false, dashSeq: 0, sprint: false });
       this.notice(null, `${h.profile.name} mất kết nối — giữ chỗ ${Math.round(GRACE_SEC)}s.`, 'warn');
     }
     if (clientId === this.hostId) {

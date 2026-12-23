@@ -214,3 +214,45 @@
 .touch-dash.is-ready .touch-cd-text {
   display: none;
 }
+
+/* ── EXP cost label + trạng thái thiếu EXP / tăng tốc ───────────────────────── */
+.touch-cost-text {
+  position: absolute;
+  left: 50%;
+  bottom: 7px;
+  z-index: 1;
+  transform: translateX(-50%);
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  color: #ffd166;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.touch-dash.is-no-exp {
+  opacity: 0.45;
+  filter: grayscale(0.85);
+  border-color: rgba(140, 150, 170, 0.55);
+}
+
+.touch-dash.is-no-exp .touch-cost-text {
+  color: #ff8f9e;
+}
+
+.touch-dash.is-sprinting {
+  border-color: var(--ember);
+  box-shadow: 0 0 28px rgba(255, 179, 71, 0.55), inset 0 0 20px rgba(255, 179, 71, 0.22);
+}
+
+.touch-dash.is-denied {
+  border-color: #ff3b5c;
+  animation: dash-deny-shake 0.15s linear;
+}
+
+@keyframes dash-deny-shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  75% { transform: translateX(4px); }
+}

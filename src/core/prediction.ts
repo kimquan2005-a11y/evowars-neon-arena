@@ -1,6 +1,6 @@
 import { ARENA_RADIUS, FIXED_DT, clamp } from '../shared/constants';
 import {
-  BODY_RADIUS_FACTOR, HASTE_MULT, SLOW_MULT, getTierBalance, moveMultForPhase,
+  BODY_RADIUS_FACTOR, EXP_CONFIG, HASTE_MULT, SLOW_MULT, SPRINT_SPEED_MULT, getTierBalance,
   type TierBalance,
 } from '../shared/balance';
 import type { ClientInput, PlayerSnapshot } from '../shared/types';
@@ -8,9 +8,10 @@ import type { ClientInput, PlayerSnapshot } from '../shared/types';
 /**
  * Client-side movement prediction for the local fighter.
  *
- * Pure math mirroring the authoritative movement rules (normal move, attack-phase
- * slow, haste/slow, dash). The local fighter therefore reacts on the very next
- * animation frame instead of waiting for the next 15 Hz snapshot, while
+/**
+ * Pure math mirroring the authoritative movement rules (normal move, buffs,
+ * slow, sprint tốn EXP, dash). The local fighter therefore reacts on the very
+ * next animation frame instead of waiting for the next 15 Hz snapshot, while
  * reconciliation replays unacknowledged inputs from the latest authoritative
  * snapshot so any residual error is small and can be blended away smoothly.
  */
@@ -59,13 +60,19 @@ function clampArena(p: LocalPrediction, radius: number): void {
   }
 }
 
-/** Effective movement speed for a snapshot's tier, attack phase, buffs and slow. */
-export function predictedMoveSpeed(snap: PlayerSnapshot): number {
+/** Effective movement speed for a snapshot's tier, buffs and slow (không còn slow khi chém). */
+export function predictedMoveSpeed(snap: PlayerSnapshot, sprinting = false): number {
   const bal = getTierBalance(snap.tier);
-  let speed = bal.moveSpeed * moveMultForPhase(snap.atk);
+  let speed = bal.moveSpeed;
+  if (sprinting) speed *= SPRINT_SPEED_MULT;
   if ((snap.buffs.haste ?? 0) > 0) speed *= HASTE_MULT;
   if ((snap.slow ?? 0) > 0) speed *= SLOW_MULT;
   return speed;
+}
+
+/** True when snapshot còn đủ EXP tối thiểu để Lướt. */
+export function hasDashExp(snap: PlayerSnapshot): boolean {
+  return snap.exp === undefined ? true : snap.exp >= EXP_CONFIG.minExpToBoost;
 }
 
 /**
@@ -96,7 +103,9 @@ export function stepLocalPrediction(
     p.dashLeft -= step;
     if (p.dashLeft < 1e-6) p.dashLeft = 0;
   } else if (dt > 0) {
-    const speed = predictedMoveSpeed(snap);
+    const moving = inp.moveX !== 0 || inp.moveY !== 0;
+    const canSprint = inp.sprint === true && moving && (snap.exp ?? 1) > 0;
+    const speed = predictedMoveSpeed(snap, canSprint);
     p.x += inp.moveX * speed * dt;
     p.y += inp.moveY * speed * dt;
   }
@@ -166,12 +175,12 @@ export function reconcileLocalPrediction(
   for (let i = from; i < inputs.length; i++) {
     const inp = inputs[i]!;
     const elapsedTicks = i - from;
-    const allowDash = snap.dashCd <= 0.06 + elapsedTicks * FIXED_DT;
+    const allowDash = snap.dashCd <= 0.06 + elapsedTicks * FIXED_DT && hasDashExp(snap);
     stepLocalPrediction(p, inp, snap, FIXED_DT, allowDash);
   }
 }
 
 /** True when a locally pressed dash is allowed by the snapshot's cooldown state. */
 export function canPredictDash(snap: PlayerSnapshot): boolean {
-  return snap.alive && !snap.eliminated && snap.dashCd <= DASH_ALLOW_TOLERANCE;
+  return snap.alive && !snap.eliminated && snap.dashCd <= DASH_ALLOW_TOLERANCE && hasDashExp(snap);
 }

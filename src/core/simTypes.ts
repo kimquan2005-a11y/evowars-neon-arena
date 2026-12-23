@@ -59,10 +59,17 @@ export interface SimPlayer {
   kx: number;
   ky: number;
   angle: number;
+  /** Góc vũ khí (hướng ngắm), tách khỏi `angle` của thân. */
+  weaponAngle: number;
 
   tier: number;
   xp: number;
   topTier: number;
+  /** EXP tiêu hao cho Lướt / Tăng tốc. */
+  exp: number;
+  maxExp: number;
+  totalExp: number;
+  sprinting: boolean;
   hp: number;
   maxHp: number;
   lives: number;

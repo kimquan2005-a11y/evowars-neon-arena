@@ -5,6 +5,62 @@ export const TAU = Math.PI * 2;
 const glowCache = new Map<string, HTMLCanvasElement>();
 const GLOW_SIZE = 96;
 
+// ── Cache gradient (tránh tạo CanvasGradient mỗi frame cho từng thực thể) ─────
+const gradientCache = new Map<string, CanvasGradient>();
+const GRADIENT_CACHE_LIMIT = 512;
+
+export type GradientStop = readonly [offset: number, color: string];
+
+function gradientKey(id: string, coords: number[], stops: ReadonlyArray<GradientStop>): string {
+  let key = id;
+  for (let i = 0; i < coords.length; i++) key += `|${coords[i]!.toFixed(2)}`;
+  for (let i = 0; i < stops.length; i++) {
+    const s = stops[i]!;
+    key += `|${s[0]}:${s[1]}`;
+  }
+  return key;
+}
+
+function cacheGradient(key: string, make: () => CanvasGradient): CanvasGradient {
+  const hit = gradientCache.get(key);
+  if (hit) return hit;
+  if (gradientCache.size >= GRADIENT_CACHE_LIMIT) gradientCache.clear();
+  const g = make();
+  gradientCache.set(key, g);
+  return g;
+}
+
+/** Linear gradient dùng lại theo (id, toạ độ local, màu) — không tạo mới mỗi frame. */
+export function cachedLinearGradient(
+  ctx: CanvasRenderingContext2D,
+  id: string,
+  x0: number, y0: number, x1: number, y1: number,
+  stops: ReadonlyArray<GradientStop>,
+): CanvasGradient {
+  const key = gradientKey(`L:${id}`, [x0, y0, x1, y1], stops);
+  return cacheGradient(key, () => {
+    const g = ctx.createLinearGradient(x0, y0, x1, y1);
+    for (let i = 0; i < stops.length; i++) g.addColorStop(stops[i]![0], stops[i]![1]);
+    return g;
+  });
+}
+
+/** Radial gradient dùng lại theo (id, toạ độ local, màu). */
+export function cachedRadialGradient(
+  ctx: CanvasRenderingContext2D,
+  id: string,
+  x0: number, y0: number, r0: number,
+  x1: number, y1: number, r1: number,
+  stops: ReadonlyArray<GradientStop>,
+): CanvasGradient {
+  const key = gradientKey(`R:${id}`, [x0, y0, r0, x1, y1, r1], stops);
+  return cacheGradient(key, () => {
+    const g = ctx.createRadialGradient(x0, y0, r0, x1, y1, r1);
+    for (let i = 0; i < stops.length; i++) g.addColorStop(stops[i]![0], stops[i]![1]);
+    return g;
+  });
+}
+
 /**
  * Pre-rendered radial glow sprite (white core → colored halo → transparent).
  * Drawn with `globalCompositeOperation = 'lighter'` for cheap additive bloom.

@@ -34,6 +34,8 @@ export interface LocalInputFrame {
   aim: number;
   attack: boolean;
   dashSeq: number;
+  /** Giữ Tăng tốc (tốn EXP/giây). */
+  sprint?: boolean;
 }
 
 interface WelcomeWaiter {
@@ -102,7 +104,7 @@ export class RoomSession {
   private msgSeq = 0;
   private inputSeq = 0;
   private hasInput = false;
-  private readonly inputBuf: LocalInputFrame = { moveX: 0, moveY: 0, aim: 0, attack: false, dashSeq: 0 };
+  private readonly inputBuf: LocalInputFrame = { moveX: 0, moveY: 0, aim: 0, attack: false, dashSeq: 0, sprint: false };
   /** Recent input frames sent to the host (oldest → newest), used for local prediction replay. */
   private readonly sentInputs: ClientInput[] = [];
 
@@ -348,6 +350,7 @@ export class RoomSession {
       aim: this.inputBuf.aim,
       attack: this.inputBuf.attack,
       dashSeq: this.inputBuf.dashSeq,
+      sprint: this.inputBuf.sprint === true,
     };
     this.sentInputs.push(input);
     if (this.sentInputs.length > 48) this.sentInputs.shift();
@@ -531,6 +534,11 @@ export class RoomSession {
     return this.hostAuthority?.debugGrantXp(this.localPeerId, amount) ?? false;
   }
 
+  /** Dev/test helper (host only): grant EXP tiêu hao (Lướt/Tăng tốc). */
+  debugGrantExp(amount: number): boolean {
+    return this.hostAuthority?.debugGrantExp(this.localPeerId, amount) ?? false;
+  }
+
   /** Dev/test helper (host only): spawn an item near the local participant. */
   debugSpawnPickup(kind: PickupKind, offset = 84): boolean {
     return this.hostAuthority?.debugSpawnPickup(this.localPeerId, kind, offset) ?? false;
@@ -543,6 +551,7 @@ export class RoomSession {
     this.inputBuf.aim = frame.aim;
     this.inputBuf.attack = frame.attack;
     this.inputBuf.dashSeq = frame.dashSeq;
+    this.inputBuf.sprint = frame.sprint === true;
     this.hasInput = true;
   }
 

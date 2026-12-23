@@ -1,5 +1,5 @@
 import {
-  BODY_RADIUS_FACTOR, GIANT_BLADE_ARC_MULT, GIANT_BLADE_RANGE_MULT, STEALTH_DETECT_RADIUS,
+  BODY_RADIUS_FACTOR, EXP_CONFIG, GIANT_BLADE_ARC_MULT, GIANT_BLADE_RANGE_MULT, STEALTH_DETECT_RADIUS,
   getTierBalance, type BotTuning, type TierBalance,
 } from '../shared/balance';
 import { PYLONS, angleDiff, clamp, normAngle } from '../shared/constants';
@@ -183,7 +183,7 @@ function thinkBot(
       const key = `${threat.id}:${threat.attackId}`;
       if (brain.dodgeKey !== key) {
         brain.dodgeKey = key;
-        if (!brain.mistake && p.dashTimer <= 0.05 && rng() < tuning.dodgeChance) {
+        if (!brain.mistake && p.dashTimer <= 0.05 && p.exp >= EXP_CONFIG.dashExpCost && rng() < tuning.dodgeChance) {
           const nx = threatDx / threatDist;
           const ny = threatDy / threatDist;
           let dx = -ny * brain.strafeDir + nx * 0.35;
@@ -207,7 +207,10 @@ function thinkBot(
     }
 
     // ── Gap-close dash against a fleeing low-HP target ──────────────────────
-    if (!brain.dashPending && brain.state !== 'flee' && !brain.mistake && p.dashTimer <= 0 && p.attackPhase === 'idle') {
+    if (
+      p.exp >= EXP_CONFIG.dashExpCost &&
+      !brain.dashPending && brain.state !== 'flee' && !brain.mistake && p.dashTimer <= 0 && p.attackPhase === 'idle'
+    ) {
       const tgtBal = getTierBalance(tgt.tier);
       if (
         dist > bal.range + tgtBal.radius + 25 &&
@@ -237,7 +240,8 @@ function thinkBot(
       if (pk.k === 'heal') w = lowHp ? d * 0.35 : d * 2.2;
       else if (pk.k === 'xp') w = d * 0.8;
       else if (pk.k === 'xpBig') w = d * 0.55;
-      else w = d * 0.95;
+      // Thiếu EXP tiêu hao → ưu tiên ăn buff/item để hồi EXP thay vì lao vào đánh.
+      else w = d * (p.exp < EXP_CONFIG.maxExpBase * 0.6 ? 0.55 : 0.95);
       if (w < bestScore) {
         bestScore = w;
         best = pk;
@@ -254,6 +258,7 @@ function thinkBot(
 export function updateBotInput(p: SimPlayer, world: BotWorld, dt: number): ClientInput {
   const out = p.input;
   out.attack = false;
+  out.sprint = false;
   if (!p.alive || p.eliminated || world.stage === 'ended') {
     out.moveX = 0;
     out.moveY = 0;
@@ -292,6 +297,7 @@ export function updateBotInput(p: SimPlayer, world: BotWorld, dt: number): Clien
     out.attack = false;
     out.aim = Math.atan2(brain.dashY, brain.dashX);
     out.dashSeq = ++brain.dashSeq;
+    out.sprint = false;
     out.seq++;
     return out;
   }
@@ -438,6 +444,8 @@ export function updateBotInput(p: SimPlayer, world: BotWorld, dt: number): Clien
   out.aim = normAngle(aim);
   out.attack = wantAttack;
   out.dashSeq = brain.dashSeq;
+  // Chỉ chạy tăng tốc khi EXP dư dả (giữ đủ cho Lướt) và đang truy đuổi/bỏ chạy.
+  out.sprint = p.exp >= EXP_CONFIG.dashExpCost * 2 && (brain.state === 'hunt' || brain.state === 'flee');
   out.seq++;
   return out;
 }

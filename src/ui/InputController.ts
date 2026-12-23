@@ -9,6 +9,10 @@ const MOVE_KEYS = new Set([
   'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowRight',
 ]);
 
+const SPRINT_KEYS = new Set(['ShiftLeft', 'ShiftRight', 'KeyK']);
+/** Giữ Shift/K lâu hơn ngưỡng này → Tăng tốc; nhả sớm hơn → Lướt. */
+const SPRINT_TAP_MS = 280;
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
@@ -35,6 +39,9 @@ export class InputController {
   private mouseDown = false;
   private dashQueued = false;
   private dashSeq = 0;
+  private shiftCode: string | null = null;
+  private shiftSprinting = false;
+  private shiftTimer: number | null = null;
   private lastAim = 0;
   private enabled = false;
   private touchMode = false;
@@ -47,16 +54,39 @@ export class InputController {
       if (this.enabled && e.code.startsWith('Arrow')) e.preventDefault();
       return;
     }
-    if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    if (e.code === 'Space') {
       if (this.enabled) {
         if (!e.repeat) this.dashQueued = true;
-        if (e.code === 'Space') e.preventDefault();
+        e.preventDefault();
       }
+      return;
+    }
+    if (SPRINT_KEYS.has(e.code)) {
+      if (e.repeat) return;
+      this.shiftCode = e.code;
+      this.shiftSprinting = false;
+      if (this.shiftTimer !== null) window.clearTimeout(this.shiftTimer);
+      this.shiftTimer = window.setTimeout(() => {
+        this.shiftTimer = null;
+        if (this.shiftCode === e.code) this.shiftSprinting = true;
+      }, SPRINT_TAP_MS);
+      if (this.enabled) e.preventDefault();
     }
   };
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
+    if (e.code === this.shiftCode) {
+      const wasSprinting = this.shiftSprinting;
+      if (this.shiftTimer !== null) {
+        window.clearTimeout(this.shiftTimer);
+        this.shiftTimer = null;
+      }
+      this.shiftCode = null;
+      this.shiftSprinting = false;
+      // Nhả sớm (tap) → Lướt; giữ lâu → Tăng tốc (đã tốn EXP khi đang giữ).
+      if (this.enabled && !wasSprinting) this.dashQueued = true;
+    }
   };
 
   private readonly onBlur = (): void => {
@@ -103,6 +133,12 @@ export class InputController {
       this.mouseDown = false;
       this.dashQueued = false;
       this.keys.clear();
+      this.shiftCode = null;
+      this.shiftSprinting = false;
+      if (this.shiftTimer !== null) {
+        window.clearTimeout(this.shiftTimer);
+        this.shiftTimer = null;
+      }
     }
   }
 
@@ -122,6 +158,12 @@ export class InputController {
     this.keys.clear();
     this.mouseDown = false;
     this.dashQueued = false;
+    this.shiftCode = null;
+    this.shiftSprinting = false;
+    if (this.shiftTimer !== null) {
+      window.clearTimeout(this.shiftTimer);
+      this.shiftTimer = null;
+    }
     this.touch?.reset();
   }
 
@@ -151,6 +193,7 @@ export class InputController {
       f.aim = this.lastAim;
       f.attack = false;
       f.dashSeq = this.dashSeq;
+      f.sprint = false;
       return f;
     }
 
@@ -177,6 +220,8 @@ export class InputController {
     }
     f.moveX = mx;
     f.moveY = my;
+    // Giữ Shift/K (PC) hoặc giữ nút LƯỚT (mobile) → Tăng tốc tốn EXP/giây.
+    f.sprint = this.shiftSprinting || (touch?.sprintHeld ?? false);
 
     // ── Aim ───────────────────────────────────────────────────────────────────
     const stickLen = Math.hypot(touch?.moveX ?? 0, touch?.moveY ?? 0);
@@ -224,5 +269,6 @@ export class InputController {
     this.canvas.removeEventListener('pointerdown', this.onPointerDown);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
+    if (this.shiftTimer !== null) window.clearTimeout(this.shiftTimer);
   }
 }

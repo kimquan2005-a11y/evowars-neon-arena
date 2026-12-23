@@ -16,7 +16,7 @@ import { drawPickupSprite } from './itemIcons';
 import {
   BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, TEXT, TOXIC, VIOLET, VOID, WHITE, withAlpha,
 } from './palette';
-import { TAU, drawGlow, setGameFont } from './RenderUtils';
+import { TAU, cachedRadialGradient, drawGlow, setGameFont } from './RenderUtils';
 
 interface BufferedSnapshot {
   snap: Snapshot;
@@ -64,6 +64,7 @@ function eventInvolvesLocal(e: GameEvent, localId: string): boolean {
     case 'respawn':
     case 'blink':
     case 'phoenix':
+    case 'exp':
       return e.id === localId;
     case 'hit':
       return e.by === localId || e.target === localId;
@@ -76,9 +77,9 @@ function eventInvolvesLocal(e: GameEvent, localId: string): boolean {
 
 function makeVisual(): PlayerVisual {
   return {
-    x: 0, y: 0, angle: 0, tier: 0, color: CYAN, aura: CYAN,
+    x: 0, y: 0, angle: 0, weaponAngle: 0, tier: 0, color: CYAN, aura: CYAN,
     atk: 'idle', atkProg: 0, atkAngle: 0, atkDir: 1,
-    dashActive: false, invuln: false, hit: false, buffs: {}, slow: 0, alive: false,
+    dashActive: false, invuln: false, hit: false, buffs: {}, slow: 0, alive: false, moving: false,
   };
 }
 
@@ -519,29 +520,39 @@ export class MatchRenderer {
           v.x = src.x;
           v.y = src.y;
         }
+        // Thân xoay theo hướng di chuyển khi đang chạy, đứng yên thì theo aim.
+        // Vũ khí xoay theo aim (weaponAngle) tách khỏi thân → vừa chạy vừa chém vẫn mượt.
+        const inp = this.localInput;
         if (this.pred.dashLeft > 0) {
           v.dashActive = true;
           v.angle = Math.atan2(this.pred.dashDirY, this.pred.dashDirX);
-        } else if (this.localInput && src.atk === 'idle' && src.alive && !src.dashActive) {
-          v.angle = this.localInput.aim;
+          v.weaponAngle = inp ? inp.aim : (src.weaponAngle ?? v.angle);
+        } else if (inp && src.alive) {
+          const mx = inp.moveX;
+          const my = inp.moveY;
+          v.angle = mx * mx + my * my > 0.0004 ? Math.atan2(my, mx) : inp.aim;
+          v.weaponAngle = inp.aim;
         } else {
           v.angle = src.angle;
+          v.weaponAngle = src.weaponAngle ?? src.angle;
         }
       } else if (!a || !a.alive || !b.alive || Math.hypot(b.x - a.x, b.y - a.y) > 420) {
         v.x = b.x;
         v.y = b.y;
         v.angle = b.angle;
+        v.weaponAngle = b.weaponAngle ?? b.angle;
       } else {
         v.x = lerp(a.x, b.x, alpha);
         v.y = lerp(a.y, b.y, alpha);
         v.angle = lerpAngle(a.angle, b.angle, alpha);
+        v.weaponAngle = lerpAngle(a.weaponAngle ?? a.angle, b.weaponAngle ?? b.angle, alpha);
         v.atkProg = a.atk === b.atk ? clamp(lerp(a.atkProg, b.atkProg, alpha), 0, 1) : b.atkProg;
       }
       // Was this fighter actually moving? Drives leg swing + pupil look.
       const stepX = b.x - (a ? a.x : b.x);
       const stepY = b.y - (a ? a.y : b.y);
       const localMoving = isLocal && this.localInput !== null
-        && (this.localInput.moveX !== 0 || this.localInput.moveY !== 0);
+        && (this.localInput.moveX * this.localInput.moveX + this.localInput.moveY * this.localInput.moveY > 0.0004);
       v.moving = v.dashActive || localMoving || stepX * stepX + stepY * stepY > 9;
     }
     this.visCount = count;
@@ -553,10 +564,12 @@ export class MatchRenderer {
     const w = this.cssW;
     const h = this.cssH;
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    // Kẹp dt ≤ 33ms; nếu tab vừa hiện lại (gap lớn) thì chạy bù 1 bước nhỏ thay vì nhảy vọt.
     let dt = this.lastNow >= 0 ? nowSec - this.lastNow : 1 / 60;
     this.lastNow = nowSec;
     if (dt < 0) dt = 0;
-    if (dt > 0.1) dt = 0.1;
+    if (dt > 0.05) dt = 1 / 60;
+    else if (dt > 0.033) dt = 0.033;
     if (this.paused) dt = 0;
     this.time += dt;
     const time = this.time;
@@ -828,17 +841,20 @@ export class MatchRenderer {
       }
       drawGlow(ctx, h.x, h.y, r * 0.8, VIOLET, 0.3 * fade);
       ctx.restore();
-      // Dark core.
-      const g = ctx.createRadialGradient(h.x, h.y, 4, h.x, h.y, r * 0.42);
-      g.addColorStop(0, 'rgba(5,4,13,0.98)');
-      g.addColorStop(0.7, 'rgba(20,10,50,0.85)');
-      g.addColorStop(1, 'rgba(40,20,90,0)');
+      // Dark core (dịch gốc toạ độ về tâm hố để cache gradient theo bán kính).
+      ctx.save();
+      ctx.translate(h.x, h.y);
+      const g = cachedRadialGradient(ctx, 'hole-core', 0, 0, 4, 0, 0, r * 0.42, [
+        [0, 'rgba(5,4,13,0.98)'],
+        [0.7, 'rgba(20,10,50,0.85)'],
+        [1, 'rgba(40,20,90,0)'],
+      ]);
       ctx.fillStyle = g;
       ctx.globalAlpha = fade;
       ctx.beginPath();
-      ctx.arc(h.x, h.y, r * 0.42, 0, TAU);
+      ctx.arc(0, 0, r * 0.42, 0, TAU);
       ctx.fill();
-      ctx.globalAlpha = 1;
+      ctx.restore();
     }
   }
 

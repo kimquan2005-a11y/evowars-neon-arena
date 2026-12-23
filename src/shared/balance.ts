@@ -245,6 +245,37 @@ export const SURVIVAL_LIVES = 3;
 /** Collision body radius factor (player-vs-player / boundary). */
 export const BODY_RADIUS_FACTOR = 0.82;
 
+// ── EXP tiêu hao (Lướt / Tăng tốc) ──────────────────────────────────────────
+/**
+ * EXP là tài nguyên thứ hai (thanh vàng cam dưới HP), tách khỏi XP tiến hóa 12 cấp.
+ * - Hạ gục địch +40 EXP, mỗi đòn chém trúng +10 EXP, ăn buff +15 EXP.
+ * - Lướt (dash) tốn 25 EXP (cần tối thiểu 10 EXP mới bấm được).
+ * - Giữ Tăng tốc (sprint) tốn 18 EXP/giây, hết EXP thì dừng ngay.
+ * - Đầy EXP → lên cấp (nâng 1 bậc tiến hóa, trừ EXP, tăng maxExp +30).
+ */
+export const EXP_CONFIG = {
+  expPerKill: 40,
+  expPerHit: 10,
+  expPerBuff: 15,
+  maxExpBase: 100,
+  maxExpPerLevel: 30,
+  dashExpCost: 25,
+  sprintExpPerSec: 18,
+  minExpToBoost: 10,
+  initialExp: 40,
+} as const;
+
+/** Hệ số tốc chạy khi giữ Tăng tốc (tiêu EXP). */
+export const SPRINT_SPEED_MULT = 1.38;
+/** EXP khởi đầu để người chơi mở màn có thể lướt ngay. */
+export const INITIAL_EXP = EXP_CONFIG.initialExp;
+
+/** maxExp theo bậc tiến hóa (0-based): 100 + tier * 30 → cấp 1..12: 100..430. */
+export function maxExpForTier(tier: number): number {
+  const t = Math.max(0, Math.min(MAX_TIER, Math.floor(tier)));
+  return EXP_CONFIG.maxExpBase + t * EXP_CONFIG.maxExpPerLevel;
+}
+
 export function computeScore(kills: number, xp: number): number {
   return Math.round(kills * 1000 + xp);
 }

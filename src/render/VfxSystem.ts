@@ -455,6 +455,18 @@ export class VfxSystem {
       case 'pickup':
         this.addPickup(e.x, e.y, e.kind, e.color);
         break;
+      case 'exp': {
+        if (e.kind === 'spend') {
+          this.addText(e.x, e.y - 42, `-${e.amount} EXP`, GOLD, 18, 0.8);
+        } else if (e.kind === 'deny') {
+          this.addText(e.x, e.y - 42, 'THIẾU EXP', BLOOD, 18, 0.75);
+        } else {
+          // levelup: vòng sóng vàng + nhãn (text tiến hóa đã có ở event 'evolve').
+          this.addShock(e.x, e.y, 18, 132, GOLD, 0.5, 5);
+          this.addText(e.x, e.y - 58, 'EXP LÊN CẤP!', GOLD, 19, 0.9);
+        }
+        break;
+      }
       case 'shock': {
         const col = e.kind === 'death' ? BLOOD : e.kind === 'evolve' ? VIOLET : CYAN;
         const width = e.kind === 'nova' || e.kind === 'frost' || e.kind === 'evolve' ? 8 : 5;

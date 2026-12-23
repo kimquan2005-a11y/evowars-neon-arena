@@ -4,14 +4,17 @@ import type { AttackPhase, BuffKind } from '../shared/types';
 import {
   BLOOD, CYAN, EMBER, GOLD, ICE, VIOLET, WHITE, darken, lighten, mixHex, withAlpha,
 } from './palette';
-import { TAU, drawGlow, easeOutCubic, roundRect } from './RenderUtils';
+import { TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, easeOutCubic, roundRect } from './RenderUtils';
 import { drawWeapon } from './drawWeapon';
 
 /** Render-side view of a fighter (world units, interpolated). */
 export interface PlayerVisual {
   x: number;
   y: number;
+  /** Hướng thân (ưu tiên hướng di chuyển khi đang chạy, đứng yên thì theo aim). */
   angle: number;
+  /** Hướng vũ khí (aim) — tách khỏi hướng thân để vừa chạy vừa chém mượt. */
+  weaponAngle?: number;
   tier: number;
   color: string;
   aura: string;
@@ -151,10 +154,11 @@ function drawBack(ctx: Ctx, shape: CharacterShape, R: number, th: { primary: str
       for (let i = -1; i <= 1; i++) {
         const sway = Math.sin(time * 4.5 + i * 1.3) * R * 0.22 + flutter * R * 2;
         const bx = i * R * 0.34;
-        const g = ctx.createLinearGradient(bx, R * 0.5, bx + sway, R * 1.9);
-        g.addColorStop(0, th.primary);
-        g.addColorStop(0.65, EMBER);
-        g.addColorStop(1, withAlpha(th.gem, 0.1));
+        const g = cachedLinearGradient(ctx, 'fox-tail', bx, R * 0.5, bx, R * 1.9, [
+          [0, th.primary],
+          [0.65, EMBER],
+          [1, withAlpha(th.gem, 0.1)],
+        ]);
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.moveTo(bx - R * 0.24, R * 0.55);
@@ -182,9 +186,10 @@ function drawBack(ctx: Ctx, shape: CharacterShape, R: number, th: { primary: str
     }
     case 'mage': {
       // Starry cape.
-      const g = ctx.createLinearGradient(0, 0, 0, R * 1.5);
-      g.addColorStop(0, th.secondary);
-      g.addColorStop(1, withAlpha(VIOLET, 0.85));
+      const g = cachedLinearGradient(ctx, 'mage-cape', 0, 0, 0, R * 1.5, [
+        [0, th.secondary],
+        [1, withAlpha(VIOLET, 0.85)],
+      ]);
       ctx.fillStyle = g;
       ctx.beginPath();
       ctx.moveTo(-R * 0.6, R * 0.1);
@@ -227,9 +232,10 @@ function drawBack(ctx: Ctx, shape: CharacterShape, R: number, th: { primary: str
         ctx.save();
         ctx.scale(s, 1);
         ctx.rotate(flap);
-        const g = ctx.createLinearGradient(R * 0.3, 0, R * 1.5, -R * 0.5);
-        g.addColorStop(0, WHITE);
-        g.addColorStop(1, withAlpha(th.trail, 0.85));
+        const g = cachedLinearGradient(ctx, 'angel-wing', R * 0.3, 0, R * 1.5, -R * 0.5, [
+          [0, WHITE],
+          [1, withAlpha(th.trail, 0.85)],
+        ]);
         ctx.fillStyle = g;
         for (let f = 0; f < 3; f++) {
           ctx.beginPath();
@@ -323,9 +329,10 @@ function drawBack(ctx: Ctx, shape: CharacterShape, R: number, th: { primary: str
         ctx.save();
         ctx.scale(s, 1);
         ctx.rotate(flap);
-        const g = ctx.createLinearGradient(R * 0.4, 0, R * 1.6, -R * 0.6);
-        g.addColorStop(0, darken(th.secondary, 0.05));
-        g.addColorStop(1, withAlpha(th.primary, 0.9));
+        const g = cachedLinearGradient(ctx, 'dragon-wing', R * 0.4, 0, R * 1.6, -R * 0.6, [
+          [0, darken(th.secondary, 0.05)],
+          [1, withAlpha(th.primary, 0.9)],
+        ]);
         ctx.fillStyle = g;
         ctx.beginPath();
         ctx.moveTo(R * 0.42, R * 0.08);
@@ -824,10 +831,11 @@ function drawChibi(ctx: Ctx, p: PlayerVisual, R: number, time: number): void {
   drawBack(ctx, evo.shape, R, th, time, t);
 
   // Soft body.
-  const bodyGrad = ctx.createRadialGradient(-R * 0.2, R * 0.1, R * 0.08, 0, R * 0.36, R * 0.8);
-  bodyGrad.addColorStop(0, lighten(th.primary, 0.35));
-  bodyGrad.addColorStop(0.55, th.primary);
-  bodyGrad.addColorStop(1, darken(th.primary, 0.45));
+  const bodyGrad = cachedRadialGradient(ctx, 'body', -R * 0.2, R * 0.1, R * 0.08, 0, R * 0.36, R * 0.8, [
+    [0, lighten(th.primary, 0.35)],
+    [0.55, th.primary],
+    [1, darken(th.primary, 0.45)],
+  ]);
   ctx.fillStyle = bodyGrad;
   ctx.beginPath();
   ctx.ellipse(0, R * 0.36, R * 0.64, R * 0.5, 0, 0, TAU);
@@ -854,10 +862,11 @@ function drawChibi(ctx: Ctx, p: PlayerVisual, R: number, time: number): void {
   // Oversized head.
   const hy = -R * 0.34;
   const hr = R * 0.9;
-  const headGrad = ctx.createRadialGradient(-R * 0.28, hy - R * 0.34, R * 0.1, 0, hy, hr * 1.05);
-  headGrad.addColorStop(0, lighten(th.primary, 0.42));
-  headGrad.addColorStop(0.6, th.primary);
-  headGrad.addColorStop(1, darken(th.primary, 0.36));
+  const headGrad = cachedRadialGradient(ctx, 'head', -R * 0.28, hy - R * 0.34, R * 0.1, 0, hy, hr * 1.05, [
+    [0, lighten(th.primary, 0.42)],
+    [0.6, th.primary],
+    [1, darken(th.primary, 0.36)],
+  ]);
   ctx.fillStyle = headGrad;
   ctx.beginPath();
   ctx.arc(0, hy, hr, 0, TAU);
@@ -916,9 +925,13 @@ function drawChibi(ctx: Ctx, p: PlayerVisual, R: number, time: number): void {
   else if (p.atk === 'active') swing = p.atkDir * (-0.95 + 2.1 * easeOutCubic(p.atkProg));
   else if (p.atk === 'recovery') swing = p.atkDir * (1.15 * (1 - easeOutCubic(p.atkProg)) * 0.6);
   const giant = (buffs.giantBlade ?? 0) > 0;
+  // Vũ khí xoay theo hướng ngắm (weaponAngle), độc lập hướng thân (đang chạy có thể nhìn khác hướng ngắm).
+  // Khi đang chém, cú vung xoay quanh hướng đòn đánh atkAngle.
+  const facing = p.atk !== 'idle' ? p.atkAngle : (p.weaponAngle ?? p.angle);
+  const aimDelta = facing - p.angle;
   ctx.save();
   ctx.translate(R * 0.66, R * 0.16);
-  ctx.rotate(swing);
+  ctx.rotate(aimDelta + swing);
   ctx.scale(giant ? 1.18 : 1, giant ? 1.18 : 1);
   drawWeapon(ctx, evo.weapon, R, th.primary, th.gem, 0.45 + t / 12 * 0.55, time);
   ctx.restore();

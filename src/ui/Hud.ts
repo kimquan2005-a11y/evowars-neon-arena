@@ -1,5 +1,5 @@
 import {
-  KILL_TARGET, COMBO_WINDOW, RESPAWN_EARLY, RESPAWN_XP_PENALTY, MAX_TIER,
+  EXP_CONFIG, KILL_TARGET, COMBO_WINDOW, RESPAWN_EARLY, RESPAWN_XP_PENALTY, MAX_TIER,
   tierFromXp, getTierBalance,
 } from '../shared/balance';
 import { formatTime, MODE_LABELS } from '../shared/constants';
@@ -12,6 +12,10 @@ export interface HudCallbacks {
   onPause: () => void;
   onToggleMute: () => void;
   onRespawn: () => void;
+  /** Yêu cầu toàn màn hình + khoá xoay ngang (tuỳ chọn, fallback toggleFullscreen). */
+  onFullscreen?: () => void;
+  /** Xoay ngang thủ công trên mobile (toàn màn hình + orientation lock). */
+  onRotate?: () => void;
 }
 
 const ICON_SPEAKER = ['M5 12 H10 L16 7 V25 L10 20 H5 Z'];
@@ -19,6 +23,7 @@ const ICON_WAVE = ['M20 11 C 22.5 13.5, 22.5 18.5, 20 21', 'M23.5 8 C 28 13, 28 
 const ICON_MUTE = ['M19 12 L27 20', 'M27 12 L19 20'];
 const ICON_MENU = ['M7 9 H25', 'M7 16 H25', 'M7 23 H25'];
 const ICON_FULLSCREEN = ['M5 12 V5 H12', 'M20 5 H27 V12', 'M27 20 V27 H20', 'M12 27 H5 V20'];
+const ICON_ROTATE = ['M25 13 A10 10 0 1 0 26 19', 'M25 6 V13 H18'];
 
 interface LbRow {
   id: string;
@@ -49,6 +54,9 @@ export class Hud {
   private readonly tierEl: HTMLDivElement;
   private readonly hpFill: HTMLDivElement;
   private readonly hpValue: HTMLSpanElement;
+  private readonly expBar: HTMLDivElement;
+  private readonly expFill: HTMLDivElement;
+  private readonly expValue: HTMLSpanElement;
   private readonly xpFill: HTMLDivElement;
   private readonly xpValue: HTMLSpanElement;
   private readonly buffsEl: HTMLDivElement;
@@ -70,6 +78,7 @@ export class Hud {
   private readonly utilEl: HTMLDivElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly menuBtn: HTMLButtonElement;
+  private readonly rotateBtn: HTMLButtonElement;
   private readonly lbEl: HTMLElement;
   private readonly lbHead: HTMLButtonElement;
   private readonly lbList: HTMLOListElement;
@@ -113,7 +122,12 @@ export class Hud {
   private tName = '';
   private tTier = '';
   private tHp = '';
+  private tExp = '';
   private tXp = '';
+  private lastComboPaint = 0;
+  private lastExpPercent = -1;
+  private lastSprinting = false;
+  private expFlashTimer: number | null = null;
   private tStage = '';
   private tTimer = '';
   private tKills = '';
@@ -150,6 +164,16 @@ export class Hud {
     this.hpValue = el('span', 'hud-bar-num', '100/100');
     hpRow.appendChild(this.hpValue);
     this.leftPanel.appendChild(hpRow);
+
+    // Thanh EXP tiêu hao (vàng cam) nằm ngay dưới HP: dùng cho Lướt / Tăng tốc.
+    this.expBar = el('div', 'hud-bar exp-bar');
+    const expTrack = el('div', 'hud-bar-track');
+    this.expFill = el('div', 'hud-bar-fill exp-fill');
+    expTrack.appendChild(this.expFill);
+    this.expBar.appendChild(expTrack);
+    this.expValue = el('span', 'hud-bar-num exp-num', 'EXP: 40/100');
+    this.expBar.appendChild(this.expValue);
+    this.leftPanel.appendChild(this.expBar);
 
     const xpRow = el('div', 'hud-bar xp-bar');
     xpRow.appendChild(el('span', 'hud-bar-tag', 'XP'));
@@ -221,11 +245,19 @@ export class Hud {
     }, { ariaLabel: 'Tạm dừng / menu trận đấu' });
     this.menuBtn.appendChild(svgIcon(ICON_MENU, '0 0 32 32', 2.8));
     const fullscreenBtn = button('hud-util-btn', '', () => {
-      toggleFullscreen();
+      if (this.cb.onFullscreen) this.cb.onFullscreen();
+      else toggleFullscreen();
     }, { ariaLabel: 'Bật/tắt toàn màn hình' });
     fullscreenBtn.appendChild(svgIcon(ICON_FULLSCREEN, '0 0 32 32', 2.6));
+    // Nút ↻ xoay ngang (chỉ hiện trên thiết bị cảm ứng) — đặt TRƯỚC menuBtn để menu luôn cuối cùng.
+    this.rotateBtn = button('hud-util-btn rotate-btn', '', () => {
+      if (this.cb.onRotate) this.cb.onRotate();
+    }, { ariaLabel: 'Xoay ngang màn hình', title: '↻ Xoay ngang' });
+    this.rotateBtn.appendChild(svgIcon(ICON_ROTATE, '0 0 32 32', 2.4));
+    this.rotateBtn.appendChild(el('span', 'rotate-label', '↻'));
     this.utilEl.appendChild(this.muteBtn);
     this.utilEl.appendChild(fullscreenBtn);
+    this.utilEl.appendChild(this.rotateBtn);
     this.utilEl.appendChild(this.menuBtn);
 
     this.lbEl = el('section', 'hud-panel leaderboard');
@@ -314,6 +346,7 @@ export class Hud {
     this.tName = '';
     this.tTier = '';
     this.tHp = '';
+    this.tExp = '';
     this.tXp = '';
     this.tStage = '';
     this.tTimer = '';
@@ -321,6 +354,14 @@ export class Hud {
     this.tGoal = '';
     this.tSlashCombo = '';
     this.tDeathCount = '';
+    this.lastComboPaint = 0;
+    this.lastExpPercent = -1;
+    this.lastSprinting = false;
+    if (this.expFlashTimer !== null) {
+      window.clearTimeout(this.expFlashTimer);
+      this.expFlashTimer = null;
+    }
+    this.expBar.classList.remove('flash-spend', 'flash-deny', 'flash-levelup', 'sprinting', 'no-exp');
     this.lastInfoPaint = '';
     this.latencyEl.textContent = '';
     show(this.bannerEl, false);
@@ -352,11 +393,25 @@ export class Hud {
     this.fps = fps;
   }
 
+  /** Nhấp nháy thanh EXP 150ms (đỏ khi tiêu/từ chối, vàng khi lên cấp EXP). */
+  flashExp(kind: 'spend' | 'deny' | 'levelup'): void {
+    const cls = kind === 'spend' ? 'flash-spend' : kind === 'deny' ? 'flash-deny' : 'flash-levelup';
+    this.expBar.classList.remove('flash-spend', 'flash-deny', 'flash-levelup');
+    void this.expBar.offsetWidth;
+    this.expBar.classList.add(cls);
+    if (this.expFlashTimer !== null) window.clearTimeout(this.expFlashTimer);
+    this.expFlashTimer = window.setTimeout(() => {
+      this.expBar.classList.remove(cls);
+      this.expFlashTimer = null;
+    }, 150);
+  }
+
   /** Per-frame lightweight updates (combo timer, banner expiry, leaderboard throttle, info text). */
   tick(nowMs: number): void {
     if (!this.visible) return;
-    // Combo timer bar.
-    if (this.lastCombo >= 2 && this.comboChangedAt > 0) {
+    // Combo timer bar — DOM paint tối đa ~10 Hz (tránh ghi DOM mỗi frame).
+    if (this.lastCombo >= 2 && this.comboChangedAt > 0 && nowMs - this.lastComboPaint >= 100) {
+      this.lastComboPaint = nowMs;
       const remain = Math.max(0, 1 - (nowMs - this.comboChangedAt) / (COMBO_WINDOW * 1000));
       this.comboBar.style.transform = `scaleX(${remain.toFixed(3)})`;
     }
@@ -475,6 +530,26 @@ export class Hud {
         this.tHp = hpText;
         this.hpValue.textContent = hpText;
       }
+
+      const exp = Math.max(0, Math.floor(local.exp ?? 0));
+      const maxExp = Math.max(1, Math.floor(local.maxExp ?? 100));
+      const expPct = Math.min(1, exp / maxExp);
+      const expPctRounded = Math.round(expPct * 1000) / 10;
+      if (expPctRounded !== this.lastExpPercent) {
+        this.lastExpPercent = expPctRounded;
+        setWidth(this.expFill, expPct);
+      }
+      const expText = `EXP: ${exp}/${maxExp}`;
+      if (expText !== this.tExp) {
+        this.tExp = expText;
+        this.expValue.textContent = expText;
+      }
+      const sprinting = local.sprinting === true;
+      if (sprinting !== this.lastSprinting) {
+        this.lastSprinting = sprinting;
+        this.expBar.classList.toggle('sprinting', sprinting);
+      }
+      this.expBar.classList.toggle('no-exp', exp < EXP_CONFIG.minExpToBoost);
 
       const xpInfo = tierFromXp(local.xp);
       setWidth(this.xpFill, xpInfo.progress);

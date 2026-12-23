@@ -1,6 +1,6 @@
 ﻿import type { WeaponKind } from '../shared/evolution';
 import { ICE, WHITE, darken, withAlpha } from './palette';
-import { TAU, drawGlow, fillPolygon, polygonPath, roundRect } from './RenderUtils';
+import { TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, fillPolygon, polygonPath, roundRect } from './RenderUtils';
 
 /**
  * Procedural weapons. Called with the canvas already translated to the hand
@@ -62,10 +62,11 @@ function drawStarWand(ctx: Ctx, R: number, color: string, accent: string, time: 
     const rr = i % 2 === 0 ? outer : inner;
     pts.push([Math.cos(a) * rr, cy + Math.sin(a) * rr]);
   }
-  const g = ctx.createRadialGradient(0, cy, R * 0.05, 0, cy, outer);
-  g.addColorStop(0, WHITE);
-  g.addColorStop(0.45, accent);
-  g.addColorStop(1, color);
+  const g = cachedRadialGradient(ctx, 'star', 0, cy, R * 0.05, 0, cy, outer, [
+    [0, WHITE],
+    [0.45, accent],
+    [1, color],
+  ]);
   ctx.save();
   ctx.lineJoin = 'round';
   fillPolygon(ctx, pts, g);
@@ -142,12 +143,12 @@ function hilt(ctx: Ctx, R: number, from = 0.35, to = 0.2, color = '#1a1533'): vo
 }
 
 function bladeGradient(ctx: Ctx, R: number, color: string, accent: string): CanvasGradient {
-  const g = ctx.createLinearGradient(0, -R * 2.8, 0, R * 0.3);
-  g.addColorStop(0, WHITE);
-  g.addColorStop(0.22, accent);
-  g.addColorStop(0.6, color);
-  g.addColorStop(1, darken(color, 0.45));
-  return g;
+  return cachedLinearGradient(ctx, 'blade', 0, -R * 2.8, 0, R * 0.3, [
+    [0, WHITE],
+    [0.22, accent],
+    [0.6, color],
+    [1, darken(color, 0.45)],
+  ]);
 }
 
 /** Bright cutting edge + crisp outline. */
@@ -169,10 +170,11 @@ function drawClaw(ctx: Ctx, R: number, color: string, accent: string): void {
     ctx.quadraticCurveTo(off + i * R * 0.05, -len * 0.6, tipX, -len);
     ctx.quadraticCurveTo(off + R * 0.16, -len * 0.45, off + R * 0.08, R * 0.06);
     ctx.closePath();
-    const g = ctx.createLinearGradient(0, 0, 0, -len);
-    g.addColorStop(0, darken(color, 0.35));
-    g.addColorStop(0.55, accent);
-    g.addColorStop(1, WHITE);
+    const g = cachedLinearGradient(ctx, 'claw', 0, 0, 0, -len, [
+      [0, darken(color, 0.35)],
+      [0.55, accent],
+      [1, WHITE],
+    ]);
     ctx.fillStyle = g;
     ctx.fill();
     ctx.strokeStyle = withAlpha(WHITE, 0.75);
@@ -218,10 +220,11 @@ function drawAxe(ctx: Ctx, R: number, color: string, accent: string): void {
     const pts: Array<[number, number]> = side === 1
       ? [[R * 0.08, -R * 1.72], [R * 0.62, -R * 1.95], [R * 0.86, -R * 1.42], [R * 0.5, -R * 1.12], [R * 0.08, -R * 1.28]]
       : [[-R * 0.08, -R * 1.72], [-R * 0.62, -R * 1.95], [-R * 0.86, -R * 1.42], [-R * 0.5, -R * 1.12], [-R * 0.08, -R * 1.28]];
-    const g = ctx.createLinearGradient(side * R * 0.05, 0, side * R * 0.86, 0);
-    g.addColorStop(0, darken(color, 0.4));
-    g.addColorStop(0.55, color);
-    g.addColorStop(1, accent);
+    const g = cachedLinearGradient(ctx, 'axe', side * R * 0.05, 0, side * R * 0.86, 0, [
+      [0, darken(color, 0.4)],
+      [0.55, color],
+      [1, accent],
+    ]);
     fillPolygon(ctx, pts, g);
     edge(ctx, pts, withAlpha(WHITE, 0.88), 1.8);
   }
@@ -306,11 +309,12 @@ function drawKatana(ctx: Ctx, R: number, color: string, accent: string): void {
     [-R * 0.01, -R * 1.15],
     [R * 0.03, -R * 1.92],
   ];
-  const g = ctx.createLinearGradient(0, -R * 2.5, 0, 0);
-  g.addColorStop(0, WHITE);
-  g.addColorStop(0.3, accent);
-  g.addColorStop(0.75, color);
-  g.addColorStop(1, darken(color, 0.4));
+  const g = cachedLinearGradient(ctx, 'katana', 0, -R * 2.5, 0, 0, [
+    [0, WHITE],
+    [0.3, accent],
+    [0.75, color],
+    [1, darken(color, 0.4)],
+  ]);
   fillPolygon(ctx, outer, g);
   edge(ctx, outer, withAlpha(WHITE, 0.95), 1.7);
   ctx.save();
@@ -351,11 +355,12 @@ function drawScythe(ctx: Ctx, R: number, color: string, accent: string, time: nu
     [R * 0.28, -R * 1.82],
     [-R * 0.06, -R * 1.94],
   ];
-  const g = ctx.createLinearGradient(0, -R * 2.3, R * 1.4, -R * 1.4);
-  g.addColorStop(0, WHITE);
-  g.addColorStop(0.35, accent);
-  g.addColorStop(0.75, color);
-  g.addColorStop(1, withAlpha(darken(color, 0.5), 0.9));
+  const g = cachedLinearGradient(ctx, 'scythe', 0, -R * 2.3, R * 1.4, -R * 1.4, [
+    [0, WHITE],
+    [0.35, accent],
+    [0.75, color],
+    [1, withAlpha(darken(color, 0.5), 0.9)],
+  ]);
   fillPolygon(ctx, blade, g);
   edge(ctx, blade, withAlpha(ICE, 0.95), 2);
   // Inner cutting edge.
@@ -398,11 +403,12 @@ function drawGreatsword(ctx: Ctx, R: number, color: string, accent: string): voi
     [-R * 0.2, -R * 2.22],
     [-R * 0.28, -R * 2.46],
   ];
-  const g = ctx.createLinearGradient(-R * 0.3, -R * 2.8, R * 0.3, 0);
-  g.addColorStop(0, '#2a0816');
-  g.addColorStop(0.35, darken(color, 0.3));
-  g.addColorStop(0.7, color);
-  g.addColorStop(1, '#3d0b1e');
+  const g = cachedLinearGradient(ctx, 'greatsword', -R * 0.3, -R * 2.8, R * 0.3, 0, [
+    [0, '#2a0816'],
+    [0.35, darken(color, 0.3)],
+    [0.7, color],
+    [1, '#3d0b1e'],
+  ]);
   fillPolygon(ctx, pts, g);
   edge(ctx, pts, withAlpha(WHITE, 0.9), 2.1);
   // Molten cracks.
@@ -480,10 +486,11 @@ function drawHalberd(ctx: Ctx, R: number, color: string, accent: string): void {
     [R * 0.06, -R * 2.26], [R * 0.62, -R * 2.36], [R * 1.04, -R * 1.95], [R * 0.92, -R * 1.56],
     [R * 0.56, -R * 1.84], [R * 0.06, -R * 1.86],
   ];
-  const g = ctx.createLinearGradient(0, -R * 2.3, R, -R * 1.6);
-  g.addColorStop(0, darken(color, 0.25));
-  g.addColorStop(0.6, color);
-  g.addColorStop(1, WHITE);
+  const g = cachedLinearGradient(ctx, 'halberd', 0, -R * 2.3, R, -R * 1.6, [
+    [0, darken(color, 0.25)],
+    [0.6, color],
+    [1, WHITE],
+  ]);
   fillPolygon(ctx, cres, g);
   edge(ctx, cres, withAlpha(WHITE, 0.9), 1.7);
   // Dragon-scale notches along the shaft.
@@ -526,11 +533,12 @@ function drawCosmic(ctx: Ctx, R: number, color: string, accent: string, time: nu
     [-R * 0.15, -R * 1.7],
     [-R * 0.22, -R * 2.52],
   ];
-  const g = ctx.createLinearGradient(0, -R * 3, 0, 0);
-  g.addColorStop(0, WHITE);
-  g.addColorStop(0.25, accent);
-  g.addColorStop(0.6, color);
-  g.addColorStop(1, '#2a1a78');
+  const g = cachedLinearGradient(ctx, 'cosmic', 0, -R * 3, 0, 0, [
+    [0, WHITE],
+    [0.25, accent],
+    [0.6, color],
+    [1, '#2a1a78'],
+  ]);
   fillPolygon(ctx, pts, g);
   edge(ctx, pts, withAlpha(WHITE, 0.95), 1.9);
 
