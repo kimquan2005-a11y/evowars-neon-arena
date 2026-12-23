@@ -3,7 +3,7 @@
 > Luôn đọc file này đầu tiên khi tiếp tục phiên làm việc. Cập nhật sau mỗi giai đoạn.
 
 ## Trạng thái tổng
-- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** (mã nguồn + nâng cấp + tối ưu chuyển động + đợt nâng cấp brief mới: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy — đã xong; đang chờ đẩy git / deploy GitHub Pages).
+- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** (mã nguồn + nâng cấp + tối ưu chuyển động + đợt nâng cấp brief mới: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy — đã commit, push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/).
 - Typecheck: **PASS** (`npm run typecheck`).
 - Build: **PASS** (`npm run build` → `dist/`, `base: './'`).
 - Smoke tests (Playwright headless Chromium):
