@@ -11,7 +11,7 @@
   - `node tests/smoke.mjs mobile` → **25/25 PASS** (giảm bot về 0 trong lobby — solo tự thêm 1 đối thủ tối thiểu; thêm check EXP khởi đầu 40/100 + HUD `EXP: 40/100`; tự xoay ngang, joystick đa điểm, chém/lướt, dash tốn 25 EXP bật cooldown, HUD không chồng lấn).
   - `node tests/smoke.mjs p2p` → **12/12 PASS** (2 context, PeerJS cloud thật).
 - Server tùy chọn (`server/`): mã nguồn hoàn chỉnh, **chưa cài dependency / chưa smoke-test** trong phiên này.
-- Deploy: **đã deploy** — repo công khai `https://github.com/kimquan2005-a11y/evowars-neon-arena` (nhánh `main`), bản chạy tại `https://kimquan2005-a11y.github.io/evowars-neon-arena/` (nhánh `gh-pages`, kiểm tra live: menu + tạo phòng P2P `prod` + guest vào phòng qua link mời + đồng bộ vị trí, 0 console error).
+- Deploy: **đã deploy** — repo công khai `https://github.com/kimquan2005-a11y/evowars-neon-arena` (nhánh `main`, commit `4b8b46e`), bản chạy tại `https://kimquan2005-a11y.github.io/evowars-neon-arena/` (nhánh `gh-pages` `593e76f`, build `index-LhEge8o3.js`/`index-BghqiApB.css`; Pages build `built`; kiểm tra live bằng HTTP + Playwright: manifest `orientation: landscape`, vào solo có 6 người, `exp=40/100`, HUD `EXP: 40/100`, có `weaponAngle`, 0 console error/warning).
 - Workflow `.github/workflows/deploy.yml`: giữ local, chưa push (token thiếu scope `workflow`); muốn CI tự deploy thì thêm qua GitHub UI rồi đổi Pages Source sang GitHub Actions.
 
 ## Kiến trúc tóm tắt
