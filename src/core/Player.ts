@@ -41,6 +41,7 @@ export function createSimPlayer(
     alive: true, eliminated: false, score: 0,
     deadFor: 0, lastKillAt: 0, lastDamagedAt: -999,
     attackPhase: 'idle', attackTimer: 0, attackDur: 0, attackId: 0, attackAngle: 0, attackDir: -1,
+    attackCombo: 0, slashStreak: 0, lastSlashAt: -999, slashCombo: 0,
     hitIds: new Set<string>(),
     dashTime: 0, dashTimer: 0, dashDirX: 1, dashDirY: 0,
     invulnTimer: 0, hitFlash: 0,

@@ -14,7 +14,7 @@ import { VfxSystem } from './VfxSystem';
 import { drawPlayer, drawPlayerSilhouette, type PlayerVisual } from './drawPlayer';
 import { drawPickupSprite } from './itemIcons';
 import {
-  BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, TEXT, TOXIC, VIOLET, WHITE, withAlpha,
+  BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, TEXT, TOXIC, VIOLET, VOID, WHITE, withAlpha,
 } from './palette';
 import { TAU, drawGlow, setGameFont } from './RenderUtils';
 
@@ -165,6 +165,12 @@ export class MatchRenderer {
     this.paused = p;
   }
 
+  /** Gọi khi đổi visual style (Cyber Neon ↔ Anime Pastel) để dựng lại vignette theo palette mới. */
+  refreshTheme(): void {
+    if (this.cssW < 2 || this.cssH < 2) return;
+    this.buildVignette();
+  }
+
   resize(cssW: number, cssH: number): void {
     this.cssW = Math.max(1, Math.floor(cssW));
     this.cssH = Math.max(1, Math.floor(cssH));
@@ -189,9 +195,9 @@ export class MatchRenderer {
       c.width / 2, c.height / 2, Math.min(c.width, c.height) * 0.32,
       c.width / 2, c.height / 2, Math.hypot(c.width, c.height) * 0.56,
     );
-    grad.addColorStop(0, 'rgba(5,4,13,0)');
-    grad.addColorStop(0.62, 'rgba(5,4,13,0.16)');
-    grad.addColorStop(1, 'rgba(5,4,13,0.72)');
+    grad.addColorStop(0, withAlpha(VOID, 0));
+    grad.addColorStop(0.62, withAlpha(VOID, 0.16));
+    grad.addColorStop(1, withAlpha(VOID, 0.72));
     g.fillStyle = grad;
     g.fillRect(0, 0, c.width, c.height);
     this.vignette = c;
@@ -205,8 +211,8 @@ export class MatchRenderer {
         d.width / 2, d.height / 2, Math.min(d.width, d.height) * 0.32,
         d.width / 2, d.height / 2, Math.hypot(d.width, d.height) * 0.56,
       );
-      dgrad.addColorStop(0, 'rgba(255,59,92,0)');
-      dgrad.addColorStop(1, 'rgba(255,59,92,0.62)');
+      dgrad.addColorStop(0, withAlpha(BLOOD, 0));
+      dgrad.addColorStop(1, withAlpha(BLOOD, 0.62));
       dg.fillStyle = dgrad;
       dg.fillRect(0, 0, d.width, d.height);
       this.dangerVignette = d;
@@ -531,6 +537,12 @@ export class MatchRenderer {
         v.angle = lerpAngle(a.angle, b.angle, alpha);
         v.atkProg = a.atk === b.atk ? clamp(lerp(a.atkProg, b.atkProg, alpha), 0, 1) : b.atkProg;
       }
+      // Was this fighter actually moving? Drives leg swing + pupil look.
+      const stepX = b.x - (a ? a.x : b.x);
+      const stepY = b.y - (a ? a.y : b.y);
+      const localMoving = isLocal && this.localInput !== null
+        && (this.localInput.moveX !== 0 || this.localInput.moveY !== 0);
+      v.moving = v.dashActive || localMoving || stepX * stepX + stepY * stepY > 9;
     }
     this.visCount = count;
   }

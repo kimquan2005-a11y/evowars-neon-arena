@@ -6,7 +6,7 @@ import { formatTime, MODE_LABELS } from '../shared/constants';
 import { getEvolution } from '../shared/evolution';
 import { BUFF_ITEM, BUFF_KINDS, ITEMS } from '../shared/items';
 import type { BuffKind, LobbyState, MatchStage, PlayerSnapshot, Snapshot } from '../shared/types';
-import { button, el, setText, setWidth, show, svgIcon } from './dom';
+import { button, el, setText, setWidth, show, svgIcon, toggleFullscreen } from './dom';
 
 export interface HudCallbacks {
   onPause: () => void;
@@ -18,6 +18,7 @@ const ICON_SPEAKER = ['M5 12 H10 L16 7 V25 L10 20 H5 Z'];
 const ICON_WAVE = ['M20 11 C 22.5 13.5, 22.5 18.5, 20 21', 'M23.5 8 C 28 13, 28 19, 23.5 24'];
 const ICON_MUTE = ['M19 12 L27 20', 'M27 12 L19 20'];
 const ICON_MENU = ['M7 9 H25', 'M7 16 H25', 'M7 23 H25'];
+const ICON_FULLSCREEN = ['M5 12 V5 H12', 'M20 5 H27 V12', 'M27 20 V27 H20', 'M12 27 H5 V20'];
 
 interface LbRow {
   id: string;
@@ -63,6 +64,7 @@ export class Hud {
   private readonly comboWrap: HTMLDivElement;
   private readonly comboX: HTMLSpanElement;
   private readonly comboBar: HTMLElement;
+  private readonly slashComboEl: HTMLDivElement;
 
   // Top-right util + leaderboard
   private readonly utilEl: HTMLDivElement;
@@ -116,6 +118,7 @@ export class Hud {
   private tTimer = '';
   private tKills = '';
   private tGoal = '';
+  private tSlashCombo = '';
   private tDeathCount = '';
 
   constructor(host: HTMLElement, cb: HudCallbacks) {
@@ -201,6 +204,8 @@ export class Hud {
     this.centerEl.appendChild(this.timerEl);
     this.centerEl.appendChild(scoreRow);
     this.centerEl.appendChild(this.goalEl);
+    this.slashComboEl = el('div', 'hud-slash-combo hidden', 'COMBO x2');
+    this.centerEl.appendChild(this.slashComboEl);
 
     // ── Utility buttons + leaderboard ─────────────────────────────────────────
     this.utilEl = el('div', 'hud-util');
@@ -215,7 +220,12 @@ export class Hud {
       this.cb.onPause();
     }, { ariaLabel: 'Tạm dừng / menu trận đấu' });
     this.menuBtn.appendChild(svgIcon(ICON_MENU, '0 0 32 32', 2.8));
+    const fullscreenBtn = button('hud-util-btn', '', () => {
+      toggleFullscreen();
+    }, { ariaLabel: 'Bật/tắt toàn màn hình' });
+    fullscreenBtn.appendChild(svgIcon(ICON_FULLSCREEN, '0 0 32 32', 2.6));
     this.utilEl.appendChild(this.muteBtn);
+    this.utilEl.appendChild(fullscreenBtn);
     this.utilEl.appendChild(this.menuBtn);
 
     this.lbEl = el('section', 'hud-panel leaderboard');
@@ -309,12 +319,14 @@ export class Hud {
     this.tTimer = '';
     this.tKills = '';
     this.tGoal = '';
+    this.tSlashCombo = '';
     this.tDeathCount = '';
     this.lastInfoPaint = '';
     this.latencyEl.textContent = '';
     show(this.bannerEl, false);
     show(this.deathEl, false);
     show(this.comboWrap, false);
+    show(this.slashComboEl, false);
     this.lbList.replaceChildren();
     this.lbEl.classList.remove('expanded');
     this.lbHead.setAttribute('aria-expanded', 'false');
@@ -510,6 +522,19 @@ export class Hud {
       if (showCombo) {
         setText(this.comboX, `x${local.combo}`);
         this.comboWrap.classList.toggle('hot', local.combo >= 4);
+      }
+
+      // Combo chém 3 nhát (x2 / x3).
+      const sc = local.slashCombo ?? 0;
+      const showSlash = sc >= 2 && snap.stage !== 'ended';
+      show(this.slashComboEl, showSlash);
+      if (showSlash) {
+        const txt = sc >= 3 ? 'COMBO x3 · +30% TẦM' : 'COMBO x2';
+        if (txt !== this.tSlashCombo) {
+          this.tSlashCombo = txt;
+          this.slashComboEl.textContent = txt;
+        }
+        this.slashComboEl.classList.toggle('max', sc >= 3);
       }
 
       // Death / respawn overlay.

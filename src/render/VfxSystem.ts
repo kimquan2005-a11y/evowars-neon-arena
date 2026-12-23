@@ -40,6 +40,8 @@ interface SlashFx {
   angle: number; dir: 1 | -1;
   range: number; sweep: number; half: number;
   tier: number;
+  /** 0 = thường, 2/3 = combo chém (3 = vệt lớn hơn 45%). */
+  combo: number;
   color: string; trail: string; aura: string;
   life: number; maxLife: number;
 }
@@ -112,7 +114,7 @@ export class VfxSystem {
       });
     }
     for (let i = 0; i < FX_CAPS.slashArc; i++) {
-      this.slashes.push({ active: false, x: 0, y: 0, angle: 0, dir: 1, range: 80, sweep: 2, half: 1, tier: 0, color: CYAN, trail: CYAN, aura: CYAN, life: 0, maxLife: 0.22 });
+      this.slashes.push({ active: false, x: 0, y: 0, angle: 0, dir: 1, range: 80, sweep: 2, half: 1, tier: 0, combo: 0, color: CYAN, trail: CYAN, aura: CYAN, life: 0, maxLife: 0.22 });
     }
     for (let i = 0; i < FX_CAPS.afterimage; i++) {
       this.images.push({ active: false, x: 0, y: 0, angle: 0, tier: 0, color: CYAN, life: 0, maxLife: 0.3 });
@@ -214,7 +216,7 @@ export class VfxSystem {
   }
 
   // ── High-level emitters ─────────────────────────────────────────────────────
-  addSlash(x: number, y: number, angle: number, dir: 1 | -1, tier: number, trail: string, color: string, aura: string, range?: number, arc?: number): void {
+  addSlash(x: number, y: number, angle: number, dir: 1 | -1, tier: number, trail: string, color: string, aura: string, range?: number, arc?: number, combo = 0): void {
     const bal = getTierBalance(tier);
     const s = this.nextSlash();
     s.active = true;
@@ -223,8 +225,9 @@ export class VfxSystem {
     s.sweep = arc ?? bal.arc;
     s.half = s.sweep * 0.5;
     s.tier = tier;
+    s.combo = combo;
     s.color = color; s.trail = trail; s.aura = aura;
-    s.maxLife = 0.22 + Math.min(0.06, tier * 0.005) + (range !== undefined && range > bal.range * 1.2 ? 0.05 : 0);
+    s.maxLife = 0.22 + Math.min(0.06, tier * 0.005) + (range !== undefined && range > bal.range * 1.2 ? 0.05 : 0) + (combo >= 3 ? 0.05 : 0);
     s.life = s.maxLife;
     // A few sparks flung from the leading edge.
     const n = this.budget(4 + Math.min(6, Math.floor(tier / 2)));
@@ -424,7 +427,7 @@ export class VfxSystem {
       case 'slash': {
         const trail = e.clone ? ITEMS.shadowClone.color : getEvolution(e.tier).trail;
         const color = e.clone ? ITEMS.shadowClone.color2 : e.color;
-        this.addSlash(e.x, e.y, e.angle, e.dir, e.tier, trail, color, e.aura, e.range, e.arc);
+        this.addSlash(e.x, e.y, e.angle, e.dir, e.tier, trail, color, e.aura, e.range, e.arc, e.combo ?? 0);
         break;
       }
       case 'hit': {
@@ -658,41 +661,42 @@ export class VfxSystem {
       const start = s.angle - s.dir * s.half;
       const end = start + s.dir * s.sweep * reveal;
       const radius = s.range * (0.86 + 0.14 * reveal);
+      const big = s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1;
       const a0 = s.dir === 1 ? start : end;
       const a1 = s.dir === 1 ? end : start;
       const ccw = s.dir !== 1;
       // Outer bloom sweep.
       ctx.globalAlpha = fade * 0.26;
       ctx.strokeStyle = s.trail;
-      ctx.lineWidth = 30 + s.tier * 1.6;
+      ctx.lineWidth = (30 + s.tier * 1.6) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius - 8, a0, a1, ccw);
       ctx.stroke();
       // Mid neon band.
       ctx.globalAlpha = fade * 0.84;
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 13 + s.tier * 0.9;
+      ctx.lineWidth = (13 + s.tier * 0.9) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius - 2, a0, a1, ccw);
       ctx.stroke();
       // White-hot cutting core.
       ctx.globalAlpha = fade * 0.96;
       ctx.strokeStyle = s.tier >= 10 ? WHITE : ICE;
-      ctx.lineWidth = 3.4 + s.tier * 0.22;
+      ctx.lineWidth = (3.4 + s.tier * 0.22) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius + 2, a0, a1, ccw);
       ctx.stroke();
       // Aura tint far layer.
       ctx.globalAlpha = fade * 0.34;
       ctx.strokeStyle = s.aura;
-      ctx.lineWidth = 6 + s.tier * 0.4;
+      ctx.lineWidth = (6 + s.tier * 0.4) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius - 16, a0, a1, ccw);
       ctx.stroke();
       // Bright head spark at the leading tip.
       const hx = s.x + Math.cos(end) * radius;
       const hy = s.y + Math.sin(end) * radius;
-      drawGlow(ctx, hx, hy, 26 + s.tier * 2.2, s.trail, fade * 0.9);
+      drawGlow(ctx, hx, hy, (26 + s.tier * 2.2) * big, s.trail, fade * 0.9);
     }
     ctx.restore();
 

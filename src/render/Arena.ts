@@ -1,8 +1,9 @@
 import { ARENA_RADIUS, PYLONS } from '../shared/constants';
 import { mulberry32 } from '../shared/rng';
 import {
-  ABYSS, BLOOD, CYAN, EMBER, ICE, MAGENTA, NIGHT, TOXIC, VIOLET, VOID, WHITE, withAlpha,
+  BLOOD, CYAN, EMBER, ICE, MAGENTA, NIGHT, TOXIC, VIOLET, VOID, WHITE, withAlpha,
 } from './palette';
+import { arenaTone } from './palette';
 import { TAU, drawGlow, fillPolygon, polygonPath } from './RenderUtils';
 
 interface Rune {
@@ -11,7 +12,8 @@ interface Rune {
   size: number;
   rot: number;
   kind: number;
-  color: string;
+  /** Chỉ số màu trong bảng rune — tra lại mỗi lần vẽ để đổi theo visual style. */
+  colorIdx: number;
   phase: number;
 }
 
@@ -20,7 +22,7 @@ interface Crystal {
   y: number;
   size: number;
   rot: number;
-  color: string;
+  colorIdx: number;
 }
 
 interface Mote {
@@ -29,11 +31,22 @@ interface Mote {
   size: number;
   phase: number;
   speed: number;
-  color: string;
+  colorIdx: number;
 }
 
-const PYLON_COLORS = [CYAN, VIOLET, EMBER, MAGENTA] as const;
-const RUNE_COLORS = [CYAN, VIOLET, MAGENTA, CYAN, VIOLET] as const;
+// Tra màu tại thời điểm vẽ (live palette bindings) thay vì cache lúc nạp module.
+function pylonColor(i: number): string {
+  return [CYAN, VIOLET, EMBER, MAGENTA][i % 4]!;
+}
+function runeColor(i: number): string {
+  return [CYAN, VIOLET, MAGENTA, CYAN, VIOLET][i % 5]!;
+}
+function crystalColor(i: number): string {
+  return [VIOLET, CYAN, MAGENTA, ICE, EMBER][i % 5]!;
+}
+function moteColor(i: number): string {
+  return [WHITE, CYAN, VIOLET, ICE][i % 4]!;
+}
 
 function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.beginPath();
@@ -69,7 +82,7 @@ export class ArenaRenderer {
         size: 15 + rng() * 20,
         rot: rng() * TAU,
         kind: Math.floor(rng() * 5),
-        color: RUNE_COLORS[Math.floor(rng() * RUNE_COLORS.length)]!,
+        colorIdx: Math.floor(rng() * 5),
         phase: rng() * TAU,
       });
     }
@@ -81,26 +94,24 @@ export class ArenaRenderer {
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
       if (nearPylon(x, y, 80)) continue;
-      const palette = [VIOLET, CYAN, MAGENTA, ICE, EMBER];
       this.crystals.push({
         x, y,
         size: 9 + rng() * 12,
         rot: rng() * TAU,
-        color: palette[Math.floor(rng() * palette.length)]!,
+        colorIdx: Math.floor(rng() * 5),
       });
     }
 
     for (let i = 0; i < 150; i++) {
       const a = rng() * TAU;
       const r = Math.sqrt(rng()) * 1540;
-      const colors = [WHITE, CYAN, VIOLET, ICE];
       this.motes.push({
         x: Math.cos(a) * r,
         y: Math.sin(a) * r,
         size: 1.1 + rng() * 2.1,
         phase: rng() * TAU,
         speed: 0.5 + rng() * 1.6,
-        color: colors[Math.floor(rng() * colors.length)]!,
+        colorIdx: Math.floor(rng() * 4),
       });
     }
   }
@@ -110,7 +121,7 @@ export class ArenaRenderer {
     const g = ctx.createLinearGradient(0, 0, 0, h);
     g.addColorStop(0, VOID);
     g.addColorStop(0.55, NIGHT);
-    g.addColorStop(1, '#070514');
+    g.addColorStop(1, arenaTone().backdropEnd);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     // Slow drifting nebula pools for depth behind the arena.
@@ -132,14 +143,15 @@ export class ArenaRenderer {
     isSudden: boolean,
   ): void {
     const bounds = camera.getViewBounds(140);
+    const tone = arenaTone();
 
     // Arena disc with a deep radial gradient (center luminous violet → abyss rim).
     const disc = ctx.createRadialGradient(0, 0, 0, 0, 0, ARENA_RADIUS);
-    disc.addColorStop(0, '#20184f');
-    disc.addColorStop(0.32, ABYSS);
-    disc.addColorStop(0.72, '#100b2a');
-    disc.addColorStop(0.94, '#0a0719');
-    disc.addColorStop(1, '#080614');
+    disc.addColorStop(0, tone.discCenter);
+    disc.addColorStop(0.32, tone.discMid);
+    disc.addColorStop(0.72, tone.discDeep);
+    disc.addColorStop(0.94, tone.discEdge);
+    disc.addColorStop(1, tone.discRim);
     circle(ctx, 0, 0, ARENA_RADIUS);
     ctx.fillStyle = disc;
     ctx.fill();
@@ -197,8 +209,9 @@ export class ArenaRenderer {
     ctx.globalCompositeOperation = 'lighter';
     for (const m of this.motes) {
       if (m.x < bounds.left || m.x > bounds.right || m.y < bounds.top || m.y > bounds.bottom) continue;
+      const mColor = moteColor(m.colorIdx);
       ctx.globalAlpha = 0.25 + 0.45 * Math.abs(Math.sin(time * m.speed + m.phase));
-      ctx.fillStyle = m.color;
+      ctx.fillStyle = mColor;
       ctx.beginPath();
       ctx.arc(m.x, m.y, m.size, 0, TAU);
       ctx.fill();
@@ -208,13 +221,14 @@ export class ArenaRenderer {
     // Floor runes.
     for (const r of this.runes) {
       if (r.x < bounds.left || r.x > bounds.right || r.y < bounds.top || r.y > bounds.bottom) continue;
+      const rColor = runeColor(r.colorIdx);
       const pulse = 0.35 + 0.3 * Math.sin(time * 1.25 + r.phase);
-      drawGlow(ctx, r.x, r.y, r.size * 2.3, r.color, 0.16 + pulse * 0.12);
+      drawGlow(ctx, r.x, r.y, r.size * 2.3, rColor, 0.16 + pulse * 0.12);
       ctx.save();
       ctx.translate(r.x, r.y);
       ctx.rotate(r.rot);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = withAlpha(r.color, 0.25 + pulse * 0.45);
+      ctx.strokeStyle = withAlpha(rColor, 0.25 + pulse * 0.45);
       ctx.lineWidth = 2.2;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
@@ -229,15 +243,16 @@ export class ArenaRenderer {
       ctx.translate(c.x, c.y);
       ctx.rotate(c.rot);
       const s = c.size;
+      const cColor = crystalColor(c.colorIdx);
       // Faux shadow.
       ctx.fillStyle = 'rgba(0,0,0,0.4)';
       ctx.beginPath();
       ctx.ellipse(0, s * 0.55, s * 1.25, s * 0.5, 0, 0, TAU);
       ctx.fill();
       const pts: Array<[number, number]> = [[-s * 0.48, 0], [0, -s * 1.15], [s * 0.42, 0], [0, s * 0.7]];
-      fillPolygon(ctx, pts, withAlpha(c.color, 0.16));
+      fillPolygon(ctx, pts, withAlpha(cColor, 0.16));
       polygonPath(ctx, pts);
-      ctx.strokeStyle = withAlpha(c.color, 0.55);
+      ctx.strokeStyle = withAlpha(cColor, 0.55);
       ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.beginPath();
@@ -246,7 +261,7 @@ export class ArenaRenderer {
       ctx.strokeStyle = withAlpha(WHITE, 0.3);
       ctx.lineWidth = 1;
       ctx.stroke();
-      drawGlow(ctx, 0, -s * 0.2, s * 1.8, c.color, 0.2);
+      drawGlow(ctx, 0, -s * 0.2, s * 1.8, cColor, 0.2);
       ctx.restore();
     }
 
@@ -404,9 +419,10 @@ export class ArenaRenderer {
 
   /** World-space crystal pylons (obstacles). */
   drawPylons(ctx: CanvasRenderingContext2D, time: number): void {
+    const tone = arenaTone();
     for (let i = 0; i < PYLONS.length; i++) {
       const py = PYLONS[i]!;
-      const color = PYLON_COLORS[i % PYLON_COLORS.length]!;
+      const color = pylonColor(i);
       const pulse = 0.6 + 0.4 * Math.sin(time * 2.1 + i * 1.7);
       ctx.save();
       ctx.translate(py.x, py.y);
@@ -419,9 +435,9 @@ export class ArenaRenderer {
 
       // Base disc.
       const base = ctx.createRadialGradient(-12, -16, 4, 0, 0, py.r);
-      base.addColorStop(0, '#2a2160');
-      base.addColorStop(0.6, '#130f30');
-      base.addColorStop(1, '#090616');
+      base.addColorStop(0, tone.pylonTop);
+      base.addColorStop(0.6, tone.pylonMid);
+      base.addColorStop(1, tone.pylonBase);
       circle(ctx, 0, 0, py.r);
       ctx.fillStyle = base;
       ctx.fill();
@@ -455,7 +471,7 @@ export class ArenaRenderer {
       const cg = ctx.createLinearGradient(-py.r, tipY, py.r, py.r);
       cg.addColorStop(0, withAlpha(color, 0.92));
       cg.addColorStop(0.45, withAlpha(color, 0.42));
-      cg.addColorStop(1, '#0d0a24');
+      cg.addColorStop(1, tone.crystalBase);
       fillPolygon(ctx, crystal, cg);
       ctx.strokeStyle = withAlpha(ICE, 0.82);
       ctx.lineWidth = 2.2;

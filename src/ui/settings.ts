@@ -1,7 +1,7 @@
 import {
   DEFAULT_PROFILE, isValidRoomCode, sanitizeProfile, sanitizeRoomCode,
 } from '../shared/constants';
-import type { PlayerProfile } from '../shared/types';
+import type { PlayerProfile, VisualStyle } from '../shared/types';
 
 export interface BestScore {
   score: number;
@@ -18,6 +18,8 @@ export interface PersistedSettings {
   /** Optional Socket.io server URL; empty = pure P2P mode. */
   serverUrl: string;
   touchControls: 'auto' | 'on' | 'off';
+  /** Bảng màu/không khí hiển thị đã chọn (Cyber Neon mặc định / Anime Pastel). */
+  visualStyle: VisualStyle;
   best: BestScore | null;
 }
 
@@ -28,6 +30,7 @@ const DEFAULTS: PersistedSettings = {
   muted: false,
   serverUrl: '',
   touchControls: 'auto',
+  visualStyle: 'cyber',
   best: null,
 };
 
@@ -51,6 +54,7 @@ export function loadSettings(): PersistedSettings {
   const r = raw as Record<string, unknown>;
   const profile = sanitizeProfile(r.profile ?? DEFAULTS.profile, 0);
   const touch = r.touchControls === 'on' || r.touchControls === 'off' ? r.touchControls : 'auto';
+  const visualStyle: VisualStyle = r.visualStyle === 'pastel' ? 'pastel' : 'cyber';
   let best: BestScore | null = null;
   if (r.best && typeof r.best === 'object') {
     const b = r.best as Record<string, unknown>;
@@ -71,6 +75,7 @@ export function loadSettings(): PersistedSettings {
     muted: r.muted === true,
     serverUrl: str(r.serverUrl).trim().slice(0, 300),
     touchControls: touch,
+    visualStyle,
     best,
   };
 }

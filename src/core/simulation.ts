@@ -72,6 +72,8 @@ import {
   SHADOW_CLONE_CD,
   SHADOW_CLONE_DMG_MULT,
   SHADOW_CLONE_RANGE_MULT,
+  SLASH_COMBO3_RANGE_MULT,
+  SLASH_COMBO_WINDOW,
   SLOW_MULT,
   SPAWN_INVULN,
   SUDDEN_DEATH_DPS,
@@ -387,8 +389,11 @@ export class GameSim implements BotWorld {
   private attackStats(p: SimPlayer, bal: TierBalance): { range: number; arc: number; dmgMult: number; speedMult: number } {
     const giant = (p.buffs.giantBlade ?? 0) > 0;
     const fury = (p.buffs.fury ?? 0) > 0;
+    const combo3 = p.attackCombo === 3;
+    let range = giant ? bal.range * GIANT_BLADE_RANGE_MULT : bal.range;
+    if (combo3) range *= SLASH_COMBO3_RANGE_MULT;
     return {
-      range: giant ? bal.range * GIANT_BLADE_RANGE_MULT : bal.range,
+      range,
       arc: giant ? bal.arc * GIANT_BLADE_ARC_MULT : bal.arc,
       dmgMult: fury ? FURY_MULT : 1,
       speedMult: fury ? FURY_ATTACK_SPEED_MULT : 1,
@@ -407,6 +412,11 @@ export class GameSim implements BotWorld {
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
     if (p.slow > 0) p.slow = Math.max(0, p.slow - dt);
+    // Hết cửa sổ combo chém → xoá chuỗi + ẩn chỉ báo HUD.
+    if ((p.slashStreak > 0 || p.slashCombo > 0) && this.elapsed - p.lastSlashAt > SLASH_COMBO_WINDOW) {
+      p.slashStreak = 0;
+      p.slashCombo = 0;
+    }
     const buffs = p.buffs;
     for (const k of BUFF_KINDS) {
       const v = buffs[k];
@@ -510,6 +520,19 @@ export class GameSim implements BotWorld {
     p.attackId++;
     p.hitIds.clear();
     p.angle = p.attackAngle;
+    // Combo chém 3 nhát: 2 nhát liên tiếp trong 0.9s → nhát kế tiếp là đòn xoáy +30% tầm.
+    const now = this.elapsed;
+    if (p.slashStreak > 0 && now - p.lastSlashAt <= SLASH_COMBO_WINDOW) p.slashStreak += 1;
+    else p.slashStreak = 1;
+    p.lastSlashAt = now;
+    if (p.slashStreak >= 3) {
+      p.attackCombo = 3;
+      p.slashCombo = 3;
+      p.slashStreak = 0;
+    } else {
+      p.attackCombo = p.slashStreak;
+      p.slashCombo = p.slashStreak >= 2 ? p.slashStreak : 0;
+    }
   }
 
   private tickAttack(p: SimPlayer, dt: number): void {
@@ -529,6 +552,7 @@ export class GameSim implements BotWorld {
             e: 'slash', id: p.id, x: round1(p.x), y: round1(p.y), angle: round3(p.attackAngle),
             dir: p.attackDir, tier: p.tier, color: p.color, aura: p.aura,
             range: Math.round(stats.range), arc: round3(stats.arc),
+            ...(p.attackCombo >= 2 ? { combo: p.attackCombo } : {}),
           });
         } else if (p.attackPhase === 'active') {
           p.attackPhase = 'recovery';
@@ -1367,6 +1391,7 @@ export class GameSim implements BotWorld {
         kills: p.kills,
         deaths: p.deaths,
         combo: p.combo,
+        slashCombo: p.slashCombo,
         alive: p.alive,
         score: p.score,
         x: round1(p.x),

@@ -47,6 +47,13 @@ Windows/PowerShell: nếu `npm` bị chặn bởi execution policy, dùng `npm.c
 2. Mở tab B (có thể dùng cửa sổ ẩn danh) → nhập mã hoặc mở link `/?room=CODE` → **Vào phòng**.
 3. Trong lobby: chọn chế độ, số bot, thời lượng; người chơi bấm **Sẵn sàng**; host bấm **Bắt đầu**.
 
+### Chơi trên điện thoại cùng Wi-Fi (LAN)
+
+- `npm run dev` lắng nghe `0.0.0.0:5173` và tự in các URL LAN ra terminal (ví dụ `http://10.83.49.105:5173`).
+- Mở đúng URL LAN đó trên điện thoại (cùng mạng Wi-Fi) → chơi solo/bot hoặc tạo phòng P2P. Trên Windows, lần đầu hãy cho phép Node qua Windows Firewall (Private network) nếu điện thoại không vào được.
+- Bản build cũng LAN được bằng `npm run preview` (in URL `http://<IP>:4173`).
+- Trên điện thoại: joystick nửa trái, nút **CHÉM**/**LƯỚT** bên phải; nút toàn màn hình ở góc trên-phải HUD (hoặc trong menu) để chơi fullscreen, có thể cài như app nhờ PWA (manifest + service worker cache asset ở bản production).
+
 > P2P dùng PeerJS broker công khai + STUN Google/Cloudflare. Một số mạng NAT đối xứng cần TURN: cấu hình `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` khi build, hoặc dùng chế độ server bên dưới.
 
 ## Kiểm thử
@@ -71,9 +78,20 @@ Sau đó trong game mở **Cài đặt → Server URL** nhập URL server (hoặ
 ## Deploy GitHub Pages
 
 - **Đang chạy:** https://kimquan2005-a11y.github.io/evowars-neon-arena/ — deploy từ nhánh `gh-pages` (chứa nội dung `dist/` + `.nojekyll`), Pages đặt **Source: Deploy from a branch → `gh-pages` / (root)**.
-- `vite.config.ts` đặt `base: './'` nên `dist/` chạy được ở `https://<user>.github.io/<repo>/`.
+- `vite.config.ts` đặt `base: './'` nên `dist/` chạy được ở `https://<user>.github.io/<repo>/`, Netlify, Vercel hay bất kỳ static host nào.
 - **Cập nhật bản deploy thủ công:** `npm run build` → copy `dist/*` vào nhánh `gh-pages` → push.
 - **Tự động hóa bằng GitHub Actions (tùy chọn):** file workflow mẫu nằm ở `.github/workflows/deploy.yml` (build + deploy khi push `main`). File này chưa được đẩy lên repo vì token hiện tại thiếu scope `workflow`; khi cần CI tự deploy, thêm file đó qua giao diện GitHub (hoặc token có scope `workflow`) rồi bật **Settings → Pages → Source: GitHub Actions**.
+
+### Các nền tảng static khác
+
+```bash
+npm run deploy:vercel    # build + vercel --prod (cần đăng nhập Vercel CLI)
+npm run deploy:netlify   # build + netlify deploy --prod --dir=dist (cần Netlify CLI)
+npm run deploy:gh-pages  # build + đẩy dist/ lên nhánh gh-pages bằng gh-pages (cần cài devDependency gh-pages)
+```
+
+- Mọi nền tảng đều chạy được với `base: './'`; không cần biến môi trường bắt buộc.
+- PWA: ở bản build production, `public/sw.js` được đăng ký (cache-first asset cùng origin, network-first cho trang) và `manifest.webmanifest` cho phép "Thêm vào màn hình chính"; nhớ hard-refresh hoặc tăng `CACHE_NAME` trong `public/sw.js` khi deploy bản mới nếu muốn xoá cache cũ ngay.
 
 ## Cấu trúc thư mục
 
@@ -88,6 +106,7 @@ src/
 ├── shared/        # balance.ts (12 cấp), items.ts (20 vật phẩm), types, constants, evolution, protocol, rng
 └── styles/        # CSS theo lớp: base, menu, lobby, hud, overlays, touch, responsive
 server/            # (tùy chọn) Node + Socket.io authoritative server
+public/            # favicon.svg, manifest.webmanifest, sw.js (PWA)
 tests/             # smoke.mjs (Playwright: solo | mobile | p2p)
 .github/           # workflow mẫu deploy GitHub Pages (chưa push — xem mục Deploy)
 docs/              # ghi chú cấu hình OpenCode

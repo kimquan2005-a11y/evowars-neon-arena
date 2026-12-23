@@ -54,6 +54,20 @@ export function button(
   return b;
 }
 
+/** Bật/tắt toàn màn hình (Fullscreen API), bỏ qua an toàn nếu trình duyệt chặn. */
+export function toggleFullscreen(): void {
+  try {
+    if (document.fullscreenElement) void document.exitFullscreen?.();
+    else void document.documentElement.requestFullscreen?.();
+  } catch {
+    /* unsupported / blocked by iframe permissions */
+  }
+}
+
+export function isFullscreen(): boolean {
+  return !!document.fullscreenElement;
+}
+
 export function clear(node: HTMLElement): void {
   while (node.firstChild) node.removeChild(node.firstChild);
 }

@@ -2,6 +2,8 @@
 
 export type GameMode = 'deathmatch' | 'survival';
 export type BotDifficulty = 'easy' | 'normal' | 'hard';
+/** Bảng màu/không khí hiển thị: Cyber Neon (mặc định) hoặc Anime Pastel. */
+export type VisualStyle = 'cyber' | 'pastel';
 export type RoomPhase = 'lobby' | 'playing' | 'ended';
 /** LOBBY → COUNTDOWN → PLAYING → SUDDEN_DEATH → RESULTS → LOBBY. */
 export type MatchStage = 'countdown' | 'playing' | 'sudden-death' | 'ended';
@@ -123,6 +125,8 @@ export interface PlayerSnapshot {
   kills: number;
   deaths: number;
   combo: number;
+  /** 0 = không có combo chém, 2/3 = số nhát liên tiếp (HUD "Combo x2/x3"). */
+  slashCombo?: number;
   alive: boolean;
   score: number;
   x: number;
@@ -173,6 +177,8 @@ export type GameEvent =
   | {
     e: 'slash'; id: string; x: number; y: number; angle: number; dir: 1 | -1; tier: number;
     color: string; aura: string; range?: number; arc?: number; clone?: boolean;
+    /** 2 = đòn thứ 2, 3 = đòn thứ 3 trong chuỗi combo chém (vệt chém lớn hơn). */
+    combo?: number;
   }
   | {
     e: 'hit'; x: number; y: number; angle: number; dmg: number; heavy: boolean; by: string;

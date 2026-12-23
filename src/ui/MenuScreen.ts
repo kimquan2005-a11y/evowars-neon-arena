@@ -3,9 +3,9 @@ import {
   isValidRoomCode, sanitizeRoomCode,
 } from '../shared/constants';
 import { EVOLUTIONS } from '../shared/evolution';
-import type { PlayerProfile } from '../shared/types';
+import type { PlayerProfile, VisualStyle } from '../shared/types';
 import type { BestScore } from './settings';
-import { button, el, setText, show, svgIcon } from './dom';
+import { button, el, setText, show, svgIcon, toggleFullscreen } from './dom';
 
 export interface MenuCallbacks {
   onSolo(profile: PlayerProfile): void;
@@ -14,6 +14,8 @@ export interface MenuCallbacks {
   onProfileChange(profile: PlayerProfile): void;
   onMuteToggle(): void;
   onServerUrlChange(serverUrl: string): void;
+  /** Người chơi chọn bảng màu hiển thị Cyber Neon / Anime Pastel. */
+  onVisualStyleChange(style: VisualStyle): void;
 }
 
 export interface MenuInit {
@@ -22,6 +24,7 @@ export interface MenuInit {
   muted: boolean;
   best: BestScore | null;
   inviteCode: string;
+  visualStyle: VisualStyle;
 }
 
 type StatusKind = 'info' | 'error' | 'success';
@@ -35,6 +38,7 @@ const ICON_SPEAKER = ['M5 12 H10 L16 7 V25 L10 20 H5 Z'];
 const ICON_WAVE = ['M20 11 C 22.5 13.5, 22.5 18.5, 20 21', 'M23.5 8 C 28 13, 28 19, 23.5 24'];
 const ICON_MUTE = ['M19 12 L27 20', 'M27 12 L19 20'];
 const ICON_TROPHY = ['M9 6 H23 V13 A7 7 0 0 1 9 13 Z', 'M9 8 H5 V11 C5 14 7 15 9 15', 'M23 8 H27 V11 C27 14 25 15 23 15', 'M16 20 V26', 'M11 26 H21'];
+const ICON_FULLSCREEN = ['M5 12 V5 H12', 'M20 5 H27 V12', 'M27 20 V27 H20', 'M12 27 H5 V20'];
 
 /**
  * Main menu: profile customization (name / color / aura), Solo + Bot, online
@@ -52,6 +56,7 @@ export class MenuScreen {
   private busy = false;
 
   // Profile UI
+  private readonly styleBtns = new Map<VisualStyle, HTMLButtonElement>();
   private readonly nameInput: HTMLInputElement;
   private readonly orb: HTMLDivElement;
   private readonly orbName: HTMLDivElement;
@@ -392,8 +397,9 @@ export class MenuScreen {
     this.bestEl.appendChild(el('span', 'best-tag', 'KỶ LỤC CỦA BẠN'));
     playPanel.appendChild(this.bestEl);
 
-    // Footer utilities: mute + controls help
+    // Footer utilities: mute + visual style + fullscreen + controls help
     const utilRow = el('div', 'menu-util-row');
+    const utilActions = el('div', 'menu-util-actions');
     this.muteBtn = button('btn btn-ghost btn-mute', '', () => {
       this.cb.onMuteToggle();
     }, { ariaLabel: 'Bật/tắt âm thanh' });
@@ -405,7 +411,31 @@ export class MenuScreen {
     this.muteBtn.appendChild(muteIconOff);
     this.muteLabel = el('span', 'mute-label', '');
     this.muteBtn.appendChild(this.muteLabel);
-    utilRow.appendChild(this.muteBtn);
+    utilActions.appendChild(this.muteBtn);
+
+    // Chọn bảng màu: Cyber Neon (mặc định) hoặc Anime Pastel.
+    const styleGroup = el('div', 'menu-style-group');
+    styleGroup.setAttribute('role', 'group');
+    styleGroup.setAttribute('aria-label', 'Bảng màu giao diện');
+    for (const [value, label] of [['cyber', 'Cyber Neon'], ['pastel', 'Anime Pastel']] as const) {
+      const b = button('btn btn-ghost btn-style', label, () => {
+        this.cb.onVisualStyleChange(value);
+        this.setVisualStyle(value);
+      }, { ariaLabel: `Giao diện ${label}` });
+      b.dataset.styleValue = value;
+      this.styleBtns.set(value, b);
+      styleGroup.appendChild(b);
+    }
+    utilActions.appendChild(styleGroup);
+
+    // Bật/tắt toàn màn hình (Fullscreen API).
+    const fsBtn = button('btn btn-ghost btn-fullscreen', '', () => {
+      toggleFullscreen();
+    }, { ariaLabel: 'Bật/tắt toàn màn hình' });
+    fsBtn.appendChild(svgIcon(ICON_FULLSCREEN, '0 0 32 32', 2.4));
+    fsBtn.appendChild(el('span', 'fs-label', 'Toàn màn hình'));
+    utilActions.appendChild(fsBtn);
+    utilRow.appendChild(utilActions);
 
     const help = el('details', 'controls-help');
     help.appendChild(el('summary', 'controls-summary', 'Điều khiển & luật chơi'));
@@ -460,10 +490,20 @@ export class MenuScreen {
     }
 
     this.setMuted(init.muted);
+    this.setVisualStyle(init.visualStyle);
     this.setBest(init.best);
     this.syncProfileUi();
     this.refreshServerUi();
     this.refreshJoinEnabled();
+  }
+
+  /** Đồng bộ trạng thái nút chọn bảng màu. */
+  setVisualStyle(style: VisualStyle): void {
+    for (const [value, b] of this.styleBtns) {
+      const on = value === style;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', String(on));
+    }
   }
 
   private effectiveName(): string {

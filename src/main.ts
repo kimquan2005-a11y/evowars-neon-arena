@@ -4,6 +4,7 @@ import {
   errorMessageVi, isNetworkError, type ConnectionStatus,
 } from './network/NetworkAdapter';
 import { MatchRenderer } from './render/MatchRenderer';
+import { applyVisualStyle } from './render/palette';
 import { AudioEngine } from './audio/AudioEngine';
 import { TouchControls } from './ui/TouchControls';
 import { InputController } from './ui/InputController';
@@ -19,7 +20,7 @@ import { sanitizeProfile } from './shared/constants';
 import { getEvolution } from './shared/evolution';
 import { getTierBalance } from './shared/balance';
 import { ITEMS } from './shared/items';
-import type { GameEvent, LobbyState, PickupKind, PlayerProfile, Snapshot } from './shared/types';
+import type { GameEvent, LobbyState, PickupKind, PlayerProfile, Snapshot, VisualStyle } from './shared/types';
 
 /**
  * Composition root: wires RoomSession (network/authority), MatchRenderer,
@@ -66,6 +67,9 @@ const overlayHost = layer('overlay');
 
 // ── Persisted settings & environment ─────────────────────────────────────────
 const settings: PersistedSettings = loadSettings();
+// Áp bảng màu đã lưu trước khi renderer dựng frame đầu tiên.
+applyVisualStyle(settings.visualStyle);
+document.documentElement.dataset.style = settings.visualStyle;
 const envServerUrl = ((import.meta.env.VITE_SERVER_URL as string | undefined) ?? '').trim().replace(/\/+$/, '');
 let serverUrl = settings.serverUrl || envServerUrl;
 let inviteCode = getInviteCodeFromUrl();
@@ -211,6 +215,15 @@ const menuCb: MenuCallbacks = {
   onMuteToggle() {
     toggleMute();
   },
+  onVisualStyleChange(style: VisualStyle) {
+    audio.unlock();
+    audio.playClick();
+    settings.visualStyle = style;
+    saveSettings(settings);
+    applyVisualStyle(style);
+    document.documentElement.dataset.style = style;
+    renderer.refreshTheme();
+  },
   onServerUrlChange(url) {
     serverUrl = url;
     settings.serverUrl = url;
@@ -248,6 +261,7 @@ const menu = new MenuScreen(menuHost, menuCb, {
   muted: settings.muted,
   best: settings.best,
   inviteCode,
+  visualStyle: settings.visualStyle,
 });
 const lobbyScreen = new LobbyScreen(lobbyHost, lobbyCb);
 
@@ -796,3 +810,12 @@ hud.setFps = (v: number) => {
   fpsProbe = v;
   origSetFps(v);
 };
+
+// ── PWA: service worker chỉ đăng ký ở bản production (không ảnh hưởng dev/HMR) ──
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => {
+      /* SW không bắt buộc — game vẫn chạy bình thường nếu đăng ký thất bại */
+    });
+  });
+}

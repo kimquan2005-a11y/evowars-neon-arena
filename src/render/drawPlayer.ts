@@ -26,6 +26,8 @@ export interface PlayerVisual {
   slow: number;
   alive: boolean;
   eliminated?: boolean;
+  /** True khi nhân vật đang di chuyển (dùng cho animation chân + squash/stretch). */
+  moving?: boolean;
 }
 
 export interface DrawPlayerOptions {
@@ -802,6 +804,22 @@ function drawChibi(ctx: Ctx, p: PlayerVisual, R: number, time: number): void {
   ctx.ellipse(0, R * 0.86, R * 0.7, R * 0.24, 0, 0, TAU);
   ctx.fill();
 
+  // 2 chân nhỏ so le khi di chuyển (sin wave) — vẽ trước thân để thân che phần trên.
+  const stride = p.moving ? 1 : 0.32;
+  for (const s of [-1, 1]) {
+    const phase = time * 11 + (s === -1 ? 0 : Math.PI);
+    const lift = Math.max(0, Math.sin(phase)) * R * 0.17 * stride;
+    const fx = s * R * 0.29;
+    const fy = R * 0.93 - lift;
+    ctx.fillStyle = darken(th.primary, 0.34);
+    ctx.beginPath();
+    ctx.ellipse(fx, fy, R * 0.21, R * 0.13, 0, 0, TAU);
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(th.trail, 0.55);
+    ctx.lineWidth = Math.max(1.2, R * 0.035);
+    ctx.stroke();
+  }
+
   // Back accessories.
   drawBack(ctx, evo.shape, R, th, time, t);
 
@@ -850,8 +868,9 @@ function drawChibi(ctx: Ctx, p: PlayerVisual, R: number, time: number): void {
 
   drawHeadGear(ctx, evo.shape, R, th, time);
 
-  // Eyes look slightly toward facing/aim; shift when attacking.
-  const lookY = p.atk === 'active' ? -R * 0.05 : -R * 0.02;
+  // Eyes look toward facing/aim; pupils shift further forward when moving/attacking.
+  const lookScale = p.moving ? 1.25 : 0.9;
+  const lookY = (p.atk === 'active' ? -R * 0.085 : -R * 0.045) * lookScale;
   drawFace(ctx, R, evo.shape, th, time, t, lookY);
 
   // Buff auras rendered right on the body.

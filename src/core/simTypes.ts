@@ -85,6 +85,13 @@ export interface SimPlayer {
   attackId: number;
   attackAngle: number;
   attackDir: 1 | -1;
+  /** 3 = nhát chém thứ 3 trong chuỗi combo (tầm +30%, vệt chém lớn). */
+  attackCombo: number;
+  /** Số nhát đã chém liên tiếp trong cửa sổ combo (0..2; reset sau nhát 3). */
+  slashStreak: number;
+  lastSlashAt: number;
+  /** Giá trị hiển thị HUD: 0 = ẩn, 2 = Combo x2, 3 = Combo x3. */
+  slashCombo: number;
   hitIds: Set<string>;
 
   dashTime: number;

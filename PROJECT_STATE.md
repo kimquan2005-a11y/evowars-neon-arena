@@ -3,7 +3,7 @@
 > Luôn đọc file này đầu tiên khi tiếp tục phiên làm việc. Cập nhật sau mỗi giai đoạn.
 
 ## Trạng thái tổng
-- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** (mã nguồn + nâng cấp + tối ưu chuyển động đã xong; đang chờ đẩy git / deploy GitHub Pages).
+- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** (mã nguồn + nâng cấp + tối ưu chuyển động + đợt nâng cấp brief mới: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy — đã xong; đang chờ đẩy git / deploy GitHub Pages).
 - Typecheck: **PASS** (`npm run typecheck`).
 - Build: **PASS** (`npm run build` → `dist/`, `base: './'`).
 - Smoke tests (Playwright headless Chromium):
@@ -47,6 +47,16 @@
 - **G0–G5**: hoàn tất (shared → core/simulation/RoomAuthority/bots → renderer/VFX/camera → network adapters + RoomSession → UI/HUD/lobby/touch/audio).
 - **G6–G7 (nâng cấp + chuyển động)**: hoàn tất phần mã, typecheck/build pass, 3 bộ smoke pass (solo 12, mobile 22, p2p 12).
 - **Sửa lỗi layer UI**: `main.ts` đặt id layer đúng `#hud-layer`/`#overlay-layer`/... để CSS xếp lớp đúng (overlay luôn trên HUD, kể cả khi nhân vật chết).
+
+## Đợt nâng cấp brief mới (đã triển khai)
+- **FIX-1 LAN + mobile viewport**: `vite.config.ts` plugin `evowars-lan-urls` in `http://<IPv4 LAN>:5173` (dev) / `:4173` (preview) bằng `os.networkInterfaces()`; `base: './'` giữ nguyên. `html, body` thêm `height: 100dvh; touch-action: none`.
+- **FIX-3/B6 nhân vật sống động**: `drawPlayer.ts` thêm 2 chân nhấp nhô so le theo `sin(time*11 ± π)` khi `moving` (vẽ dưới thân), con ngươi/ánh mắt dịch theo hướng nhìn & trạng thái tấn công; giữ nguyên các lớp cũ.
+- **A4 combo chém 3 nhát**: `balance.ts` (`SLASH_COMBO_WINDOW = 0.9s`, `SLASH_COMBO3_RANGE_MULT = 1.3`); `SimPlayer`/`PlayerSnapshot` thêm `slashCombo`; `GameEvent 'slash'` thêm `combo?`; nhát thứ 3 +30% tầm và vệt chém lớn hơn 45% (`VfxSystem`); HUD hiển thị chip `COMBO x2` / `COMBO x3 · +30% TẦM`.
+- **B8 hai bảng màu runtime**: `palette.ts` chuyển sang live binding + `applyVisualStyle('cyber' | 'pastel')` (Cyber Neon mặc định / Anime Pastel hoàng hôn oải hương); `Arena.ts` & vignette `MatchRenderer` tra màu động; `settings.ts` lưu `visualStyle`; `MenuScreen` có nút chọn + `document.documentElement.dataset.style` đổi CSS variables.
+- **Toàn màn hình**: `dom.ts` `toggleFullscreen()`; nút ở menu và HUD util.
+- **D14 PWA**: `public/sw.js` (cache-first asset cùng origin, network-first trang, cache `neon-arena-v1`), đăng ký ở `import.meta.env.PROD`; `manifest.webmanifest` (`display: standalone`, `start_url: './'`), theme-color/apple-touch-icon trong `index.html`.
+- **D15 Deploy/docs**: `package.json` thêm `deploy:vercel`, `deploy:netlify`, `deploy:gh-pages`; README bổ sung LAN Wi-Fi, PWA, deploy đa nền tảng.
+- **Không áp dụng (do xung đột brief React/5 cấp với codebase TS/12 cấp)**: viết lại React/.jsx, thay 5 cấp + bảng 5 cấp, one-hit-kill mặc định, death level-down, mode Duel/Team, rank T6/T4/T2, timed buff spawner — giữ nguyên gameplay 12 cấp hiện có để không phá vỡ test/P2P.
 
 ## Việc tiếp theo
 1. ~~Khởi tạo git repo, commit, tạo repo GitHub `kimquan2005-a11y/evowars-neon-arena`, push `main`.~~ (xong)

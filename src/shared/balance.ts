@@ -122,6 +122,9 @@ export const KNOCKBACK_DECAY = 9;
 export const COMBO_WINDOW = 4.0;
 export const COMBO_BONUS_PER_STEP = 0.1;
 export const COMBO_BONUS_CAP = 0.5;
+/** Combo chém: 3 nhát liên tiếp trong cửa sổ 0.9s → nhát thứ 3 tầm +30%. */
+export const SLASH_COMBO_WINDOW = 0.9;
+export const SLASH_COMBO3_RANGE_MULT = 1.3;
 export const KILL_BASE_XP = 25;
 export const KILL_XP_PER_TIER = 15;
 export const KILL_ORB_RATIO = 0.5;

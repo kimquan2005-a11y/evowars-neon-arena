@@ -1,18 +1,26 @@
 {
   "name": "EvoWars: Neon Arena",
   "short_name": "EvoWars",
-  "description": "Đấu trường tiến hóa 2D neon — online P2P, bot AI, chơi trên mọi thiết bị.",
+  "description": "Đấu trường tiến hóa 2D neon — online P2P, bot AI, 12 cấp tiến hóa, 20 vật phẩm, chơi trên PC và điện thoại.",
   "start_url": "./",
-  "display": "fullscreen",
+  "scope": "./",
+  "display": "standalone",
   "orientation": "any",
-  "background_color": "#070712",
-  "theme_color": "#070712",
+  "background_color": "#050816",
+  "theme_color": "#0a0f2c",
+  "lang": "vi",
   "icons": [
     {
       "src": "./favicon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
+    },
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
     }
   ]
 }

@@ -27,6 +27,29 @@
   --glass: rgba(8, 6, 22, 0.66);
 }
 
+/* Giao diện Anime Pastel — cùng bố cục, đổi không khí sang hoàng hôn oải hương dịu mắt. */
+:root[data-style='pastel'] {
+  --void: #1c1638;
+  --night: #2b2253;
+  --abyss: #3b2f6b;
+  --deep: #4f3f84;
+  --cyan: #8fe8ff;
+  --magenta: #ff9bd2;
+  --violet: #c3a8ff;
+  --ember: #ffd9a0;
+  --toxic: #aef2b8;
+  --blood: #ff8fa9;
+  --gold: #ffe39a;
+  --ice: #fff0fa;
+  --text: #fff4fb;
+  --dim: #d6c6ec;
+  --soft: #e6d8f5;
+  --line: rgba(195, 168, 255, 0.28);
+  --line-strong: rgba(255, 155, 210, 0.45);
+  --panel-bg: linear-gradient(180deg, rgba(52, 40, 96, 0.9), rgba(30, 23, 62, 0.94));
+  --glass: rgba(34, 26, 68, 0.7);
+}
+
 *,
 *::before,
 *::after {
@@ -39,7 +62,10 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
   background: var(--void);
   color: var(--text);
   font-family: var(--font);

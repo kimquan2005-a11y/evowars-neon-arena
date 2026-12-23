@@ -1,38 +1,76 @@
 /** Dark Neon Fantasy palette — single source of colors for the Canvas renderer. */
+import type { VisualStyle } from '../shared/types';
 
-export const PALETTE = {
-  VOID: '#05040d',
-  NIGHT: '#0b0820',
-  ABYSS: '#141033',
-  DEEP: '#1d1648',
-  CYAN: '#3ef2ff',
-  MAGENTA: '#ff3ea5',
-  VIOLET: '#9b5cff',
-  EMBER: '#ffb347',
-  TOXIC: '#7cff6b',
-  BLOOD: '#ff3b5c',
-  TEXT: '#e8f6ff',
-  TEXT_DIM: '#8b93b8',
-  WHITE: '#ffffff',
-  GOLD: '#ffd166',
-  ICE: '#cfe9ff',
-} as const;
+export interface VisualPalette {
+  VOID: string; NIGHT: string; ABYSS: string; DEEP: string;
+  CYAN: string; MAGENTA: string; VIOLET: string; EMBER: string; TOXIC: string; BLOOD: string;
+  TEXT: string; TEXT_DIM: string; WHITE: string; GOLD: string; ICE: string;
+}
 
-export const VOID = PALETTE.VOID;
-export const NIGHT = PALETTE.NIGHT;
-export const ABYSS = PALETTE.ABYSS;
-export const DEEP = PALETTE.DEEP;
-export const CYAN = PALETTE.CYAN;
-export const MAGENTA = PALETTE.MAGENTA;
-export const VIOLET = PALETTE.VIOLET;
-export const EMBER = PALETTE.EMBER;
-export const TOXIC = PALETTE.TOXIC;
-export const BLOOD = PALETTE.BLOOD;
-export const TEXT = PALETTE.TEXT;
-export const TEXT_DIM = PALETTE.TEXT_DIM;
-export const WHITE = PALETTE.WHITE;
-export const GOLD = PALETTE.GOLD;
-export const ICE = PALETTE.ICE;
+/** Cyber Neon (mặc định) — vực tối xanh tím, neon gắt. */
+const CYBER_PALETTE: VisualPalette = {
+  VOID: '#05040d', NIGHT: '#0b0820', ABYSS: '#141033', DEEP: '#1d1648',
+  CYAN: '#3ef2ff', MAGENTA: '#ff3ea5', VIOLET: '#9b5cff', EMBER: '#ffb347',
+  TOXIC: '#7cff6b', BLOOD: '#ff3b5c', TEXT: '#e8f6ff', TEXT_DIM: '#8b93b8',
+  WHITE: '#ffffff', GOLD: '#ffd166', ICE: '#cfe9ff',
+};
+
+/** Anime Pastel — hoàng hôn oải hương, neon pastel dịu mắt. */
+const PASTEL_PALETTE: VisualPalette = {
+  VOID: '#1c1638', NIGHT: '#2b2253', ABYSS: '#3b2f6b', DEEP: '#4f3f84',
+  CYAN: '#8fe8ff', MAGENTA: '#ff9bd2', VIOLET: '#c3a8ff', EMBER: '#ffd9a0',
+  TOXIC: '#aef2b8', BLOOD: '#ff8fa9', TEXT: '#fff4fb', TEXT_DIM: '#d6c6ec',
+  WHITE: '#ffffff', GOLD: '#ffe39a', ICE: '#fff0fa',
+};
+
+export const PALETTE: VisualPalette = { ...CYBER_PALETTE };
+
+// Live bindings: khi applyVisualStyle() đổi màu, mọi module import các tên này
+// đọc được giá trị mới ngay ở frame kế tiếp (không cần khởi động lại renderer).
+export let VOID = PALETTE.VOID;
+export let NIGHT = PALETTE.NIGHT;
+export let ABYSS = PALETTE.ABYSS;
+export let DEEP = PALETTE.DEEP;
+export let CYAN = PALETTE.CYAN;
+export let MAGENTA = PALETTE.MAGENTA;
+export let VIOLET = PALETTE.VIOLET;
+export let EMBER = PALETTE.EMBER;
+export let TOXIC = PALETTE.TOXIC;
+export let BLOOD = PALETTE.BLOOD;
+export let TEXT = PALETTE.TEXT;
+export let TEXT_DIM = PALETTE.TEXT_DIM;
+export let WHITE = PALETTE.WHITE;
+export let GOLD = PALETTE.GOLD;
+export let ICE = PALETTE.ICE;
+
+export let VISUAL_STYLE: VisualStyle = 'cyber';
+
+/** Đổi bảng màu runtime (Cyber Neon ↔ Anime Pastel). Renderer cần refresh cache (vignette, arena). */
+export function applyVisualStyle(style: VisualStyle): void {
+  const src = style === 'pastel' ? PASTEL_PALETTE : CYBER_PALETTE;
+  Object.assign(PALETTE, src);
+  VOID = src.VOID; NIGHT = src.NIGHT; ABYSS = src.ABYSS; DEEP = src.DEEP;
+  CYAN = src.CYAN; MAGENTA = src.MAGENTA; VIOLET = src.VIOLET; EMBER = src.EMBER;
+  TOXIC = src.TOXIC; BLOOD = src.BLOOD; TEXT = src.TEXT; TEXT_DIM = src.TEXT_DIM;
+  WHITE = src.WHITE; GOLD = src.GOLD; ICE = src.ICE;
+  VISUAL_STYLE = style;
+}
+
+/** Màu nền/vòng đấu trường suy ra từ palette hiện tại (đổi theo style). */
+export function arenaTone(): { backdropEnd: string; discCenter: string; discMid: string; discDeep: string; discEdge: string; discRim: string; pylonTop: string; pylonMid: string; pylonBase: string; crystalBase: string } {
+  return {
+    backdropEnd: mixHex(VOID, NIGHT, 0.4),
+    discCenter: lighten(DEEP, 0.05),
+    discMid: ABYSS,
+    discDeep: mixHex(NIGHT, ABYSS, 0.55),
+    discEdge: mixHex(VOID, NIGHT, 0.55),
+    discRim: mixHex(VOID, NIGHT, 0.35),
+    pylonTop: lighten(DEEP, 0.1),
+    pylonMid: mixHex(NIGHT, ABYSS, 0.45),
+    pylonBase: mixHex(VOID, NIGHT, 0.2),
+    crystalBase: mixHex(VOID, ABYSS, 0.5),
+  };
+}
 
 const rgbCache = new Map<string, [number, number, number]>();
 
