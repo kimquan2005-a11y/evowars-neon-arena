@@ -1,8 +1,10 @@
+import { BASE_RADIUS, EVOLUTIONS } from './evolution';
 import type { AttackPhase, BotDifficulty } from './types';
 
 /**
  * Single source of truth for gameplay numbers.
  * Table mirrors .opencode/skills/game-balance/SKILL.md (tier index 0..11 = cấp 1..12).
+ * All per-tier numbers are derived from the evolution profiles in evolution.ts.
  */
 export interface TierBalance {
   /** 0-based tier index (0 = cấp 1). */
@@ -18,9 +20,9 @@ export interface TierBalance {
   /** Reach from the player's center to the blade tip. */
   range: number;
   dashCooldown: number;
-  /** Hit radius used for hit detection / visuals. */
+  /** Hit radius used for hit detection / visuals (BASE_RADIUS × scale). */
   radius: number;
-  /** Visual body scale multiplier. */
+  /** Visual body scale multiplier (1.0 → 2.2). */
   scale: number;
   /** Total swing arc in radians. */
   arc: number;
@@ -32,35 +34,30 @@ export interface TierBalance {
   dashSpeed: number;
   dashDuration: number;
   dashIFrames: number;
+  /** Camera zoom factor relative to baseZoom (smaller = wider view). */
+  cameraZoom: number;
 }
 
-const SWEEP_DEG = [110, 114, 118, 124, 130, 136, 142, 148, 155, 162, 170, 180];
-const XP_TO_REACH = [0, 60, 150, 280, 460, 700, 1020, 1440, 1990, 2690, 3590, 4740];
-const MAX_HP = [100, 125, 155, 190, 230, 280, 340, 410, 495, 595, 715, 860];
-const DAMAGE = [12, 16, 21, 27, 34, 43, 54, 67, 82, 100, 122, 148];
-const SPEED = [240, 242, 244, 246, 248, 250, 252, 254, 256, 258, 260, 262];
-const RANGE = [78, 86, 95, 104, 114, 125, 137, 150, 165, 182, 200, 222];
-const DASH_CD = [1.60, 1.55, 1.50, 1.45, 1.40, 1.35, 1.30, 1.25, 1.20, 1.15, 1.10, 1.05];
-const RADIUS = [22, 25, 28, 32, 36, 41, 46, 52, 58, 65, 72, 80];
+const round3 = (v: number): number => Math.round(v * 1000) / 1000;
 
-const TIER_TABLE: TierBalance[] = Array.from({ length: 12 }, (_, t) => {
-  const cooldown = t >= 6 ? 0.36 : 0.42;
-  const windup = Math.round(cooldown * 0.33 * 1000) / 1000;
-  const active = Math.round(cooldown * 0.24 * 1000) / 1000;
-  const recovery = Math.round((cooldown - windup - active) * 1000) / 1000;
-  const next = t < 11 ? XP_TO_REACH[t + 1]! : XP_TO_REACH[t]!;
+const TIER_TABLE: TierBalance[] = EVOLUTIONS.map((evo, t) => {
+  const cooldown = evo.attackCooldown;
+  const windup = round3(cooldown * 0.33);
+  const active = round3(cooldown * 0.24);
+  const recovery = round3(cooldown - windup - active);
+  const next = t < EVOLUTIONS.length - 1 ? EVOLUTIONS[t + 1]!.xpToReach : evo.xpToReach;
   return {
     index: t,
-    xpToReach: XP_TO_REACH[t]!,
-    xpToNext: t < 11 ? next - XP_TO_REACH[t]! : 0,
-    maxHp: MAX_HP[t]!,
-    damage: DAMAGE[t]!,
-    moveSpeed: SPEED[t]!,
-    range: RANGE[t]!,
-    dashCooldown: DASH_CD[t]!,
-    radius: RADIUS[t]!,
-    scale: 0.9 + t * 0.075,
-    arc: (SWEEP_DEG[t]! * Math.PI) / 180,
+    xpToReach: evo.xpToReach,
+    xpToNext: t < EVOLUTIONS.length - 1 ? next - evo.xpToReach : 0,
+    maxHp: evo.maxHp,
+    damage: evo.damage,
+    moveSpeed: evo.moveSpeed,
+    range: evo.attackReach,
+    dashCooldown: evo.dashCooldown,
+    radius: Math.round(BASE_RADIUS * evo.scale * 10) / 10,
+    scale: evo.scale,
+    arc: (evo.arcDeg * Math.PI) / 180,
     windup,
     active,
     recovery,
@@ -68,12 +65,13 @@ const TIER_TABLE: TierBalance[] = Array.from({ length: 12 }, (_, t) => {
     dashSpeed: 180 / 0.16, // 180px over 0.16s
     dashDuration: 0.16,
     dashIFrames: 0.08,
+    cameraZoom: evo.cameraZoom,
   };
 });
 
 export const TIERS: ReadonlyArray<TierBalance> = TIER_TABLE;
 export const MAX_TIER = TIER_TABLE.length - 1; // 11 (cấp 12)
-export const MAX_XP = XP_TO_REACH[MAX_TIER]!;
+export const MAX_XP = TIER_TABLE[MAX_TIER]!.xpToReach;
 
 export function getTierBalance(tier: number): TierBalance {
   return TIER_TABLE[Math.max(0, Math.min(MAX_TIER, Math.floor(tier)))]!;
@@ -111,8 +109,8 @@ export function tierUpXp(tier: number): number {
 }
 
 // ── Combat formulas ──────────────────────────────────────────────────────────
-export const ATTACK_COOLDOWN = 0.42;
-export const ATTACK_COOLDOWN_HIGH_TIER = 0.36;
+export const ATTACK_COOLDOWN = EVOLUTIONS[0]!.attackCooldown;
+export const ATTACK_COOLDOWN_HIGH_TIER = EVOLUTIONS[EVOLUTIONS.length - 1]!.attackCooldown;
 export const DASH_DISTANCE = 180;
 export const DASH_DURATION = 0.16;
 export const DASH_INVULN = 0.08;

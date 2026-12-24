@@ -32,55 +32,61 @@ Quy tắc màu:
 - Mỗi thực thể chỉ có **1 màu chính + 1 màu phụ**, tránh cầu vồng loè loẹt.
 - Gradient dùng `createRadialGradient`/`createLinearGradient`; màu alpha viết dạng `rgba(...)` hoặc helper `withAlpha(hex, a)`.
 
-## 2. Layer vẽ nhân vật (thứ tự bắt buộc)
+## 2. Layer vẽ nhân vật chibi (thứ tự bắt buộc)
 
-Vẽ từ dưới lên, trong hệ toạ độ đã `translate(x, y)` và `rotate(angle + Math.PI / 2)` (hướng nhìn lên trên):
+Hàm `drawPlayer(ctx, player, time)` vẽ trong hệ toạ độ `translate(x, y)` (body quay theo `angle`, vũ khí quay riêng theo `weaponAngle`). Thân là chibi đầu to (đầu ≈ 1.25–1.55× thân), mắt long lanh to, má hồng, miệng biểu cảm.
 
-1. **Ground aura** — vòng sáng radial dưới chân (ellipse dẹt), màu theo cấp; cấp càng cao càng lớn + có rune xoay.
+1. **Ground aura** — vòng sáng radial dưới chân (ellipse dẹt), màu theo `primary` của cấp; cấp càng cao càng lớn + rune xoay.
 2. **Shadow** — ellipse đen alpha 0.35–0.5, lệch nhẹ, không blur.
 3. **Afterimage** (nếu đang dash) — 3–5 bản sao silhouette mờ dần, composite `'lighter'`.
-4. **Thân (body)** — silhouette chính: đa giác/đường cong đối xứng trục dọc, tô gradient tối (từ màu chủ đạo pha tối ở rìa → gần đen ở giữa tuỳ hướng sáng) + viền neon 1.5–2.5px.
-5. **Giáp / gai / cánh** — các mảng tối hơn thân, viền mảnh, vẽ đối xứng; số lượng tăng theo cấp.
-6. **Rune / lõi năng lượng** — lõi phát sáng ở ngực hoặc mắt, pulsate theo thời gian; các nét rune mảnh phát sáng.
-7. **Vũ khí** — vẽ sau thân (như đang cầm trước người), xoay theo hướng chuột/joystick + offset khi vung.
-8. **Outline neon / hit flash** — khi trúng đòn: phủ trắng toàn silhouette trong 60–90ms (`globalCompositeOperation = 'source-atop'` hoặc tô lại path bằng trắng alpha 0.85).
-9. **VFX gắn thân** — ngọn lửa aura, tia điện, hạt bay lên (do particle system đảm nhiệm, không vẽ ở đây).
+4. **Thân (body)** — thân chibi nhỏ với outfit theo `shape` (`chibiBody.ts`: áo choàng, giáp, váy, đuôi, chân nhún khi chạy, squash & stretch khi dash), gradient tối + viền neon.
+5. **Trang phục / phụ kiện sau lưng** — cánh (`wings`), đuôi (`tail`), áo choàng (`cloak`), khiên (Bunny Warrior), vòng hào quang sau lưng (cấp cao).
+6. **Đầu to chibi + khuôn mặt** (`chibiHead.ts`) — tai/sừng/mũ/giáp đầu (`ears`, `headgear`), tóc, mắt to có highlight, **chớp mắt** định kỳ, **con ngươi nhìn theo hướng ngắm**, má hồng, miệng biểu cảm (vui khi ăn orb/lên cấp, giận khi chém, đau khi trúng đòn).
+7. **Chi tiết phía trước** — tay cầm vũ khí, phụ kiện trước ngực, rune/lõi năng lượng, tinh thể bay quanh (Cloud Sage).
+8. **Buff aura** — hào quang buff (khiên, cuồng nộ, lửa, băng...) do layer buff vẽ.
+9. **Vũ khí** — vẽ sau thân theo `weaponAngle`, 12 loại vũ khí riêng (`drawWeapon.ts`).
+10. **Outline neon / hit flash / bloom** — hit flash trắng–đỏ 60–90ms; co/charge → bung overshoot khi tiến hóa (flash + sóng xung kích + burst hạt).
 
-> Mẹo: gom toàn bộ hình thân vào một `Path2D` để dùng lại cho fill, stroke, hit flash và afterimage — tránh vẽ lại path nhiều lần.
+## 2.1. Hoạt ảnh bắt buộc
 
-## 3. Hình dáng theo 12 cấp tiến hóa (procedural)
+- **Idle**: thở nhẹ (nhấp nhô thân + đầu), mắt chớp ngẫu nhiên, tinh thể/hào quang xoay chậm.
+- **Run**: nhún hop theo nhịp chạy, thân nghiêng theo hướng di chuyển, chân so le.
+- **Attack**: `windup` (vũ khí thu về, thân lấy đà) → `active` (quét cung `weaponAngle`, slash arc to theo `range`/`arc`) → `recovery` (vũ khí trở lại); thân vẫn chạy bình thường (FIX-4).
+- **Dash**: squash & stretch theo hướng lướt, afterimage mờ dần, vệt sáng + spark.
+- **Hit**: flash trắng/đỏ + rung nhẹ + biểu cảm đau.
+- **Evolve**: co lại tích năng lượng → bung overshoot + flash trắng + sóng xung kích neon + burst hạt; nhảy nhiều cấp gộp thành **một** hiệu ứng lớn hơn (`evolvePower`).
 
-Hàm `drawPlayer(ctx, player, time)` nhận `tier: 1..12` và nội suy hình dáng. Không dùng 12 ảnh khác nhau.
+## 3. 12 dạng chibi tiến hóa (procedural — `src/shared/evolution.ts`)
 
-| Cấp | Tên gọi | Bán kính | Silhouette & chi tiết |
-| --- | --- | --- | --- |
-| 1 | Wisp | 22 | Giọt sáng nhỏ, 1 lõi, không giáp, đuôi lửa ngắn |
-| 2 | Specter | 24 | Thêm 2 vệt đuôi, mắt neon |
-| 3 | Blade Wraith | 26 | Vai nhọn, 1 lưỡi cơ bản, rune ngực |
-| 4 | Dusk Stalker | 28 | Mũ trùm, 2 gai vai, đuôi dài |
-| 5 | Rune Reaper | 31 | Vòng rune dưới chân, lưỡi cong có khía |
-| 6 | Void Knight | 34 | Giáp vai rõ, khiên năng lượng mờ, lõi tím |
-| 7 | Storm Herald | 37 | 2 cánh năng lượng, tia điện nhỏ quanh thân |
-| 8 | Dragon Shade | 41 | Sừng, cánh dơi khép, vảy neon, đuôi gai |
-| 9 | Abyss Lord | 45 | Hào quang 2 lớp, ấn ký nổi quanh người, giáp nặng |
-| 10 | Astral Titan | 50 | Thân như thiên thạch, các mảnh đá neon bay quanh |
-| 11 | Eclipse Sovereign | 55 | Vòng nhật thực sau lưng, mũ miện, lõi trắng-xanh |
-| 12 | Cosmic Devourer | 61 | Thân thiên hà, nhiều vành tinh vân xoay, hố đen mini ở lõi, hạt sao |
+Nguồn sự thật duy nhất là `EVOLUTIONS` trong `evolution.ts` (tên, shape, weapon, màu, traits, scale, chỉ số). Không dùng 12 ảnh PNG — vẽ procedural theo `shape` + `traits` + `scale`.
 
-Quy tắc tăng tiến (nội suy liên tục, không nhảy bậc):
+| Cấp | Tên | Shape | Vũ khí | Scale | Màu chính | Nét đặc trưng |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | Imp | `imp` | `wand` (gậy phép) | 1.00 | cyan `#3ef2ff` | Sừng nhỏ, đuôi yêu tinh, mắt tròn long lanh |
+| 2 | Cat Spirit | `cat` | `foxFlame` (lửa hồ ly) | 1.08 | ember `#ffb347` | Tai mèo, đuôi mèo, răng nanh nhỏ |
+| 3 | Bunny Warrior | `bunny` | `bunnySword` (kiếm thỏ) | 1.17 | hồng `#ff6fae` | Tai thỏ dài, đuôi bông, khiên năng lượng |
+| 4 | Chibi Knight | `knight` | `knightSword` | 1.28 | xanh `#6fb8ff` | Mũ giáp hiệp sĩ có lông, giáp vai, áo choàng ngắn |
+| 5 | Shadow Assassin | `assassin` | `dualBlades` (song đao) | 1.40 | tím `#9b5cff` | Mũ trùm, khăn quàng, cánh bướm đêm nhỏ |
+| 6 | Chibi Samurai | `samurai` | `katana` | 1.52 | đỏ `#ff5c6e` | Kabuto cong, giáp vai, khăn bay |
+| 7 | Cloud Sage | `sage` | `crystalStaff` (trượng pha lê) | 1.64 | xanh-lavender `#8fb8ff` | Mũ phù thủy mây, râu, tinh thể bay quanh |
+| 8 | Holy Knight | `holyKnight` | `holySword` (thánh kiếm) | 1.75 | vàng `#ffd166` | Mũ giáp thánh, hào quang, cánh lông vũ |
+| 9 | Chibi Reaper | `reaper` | `scythe` (lưỡi hái) | 1.86 | tím `#9b5cff` | Mũ trùm tử thần, áo choàng rách, sương tím |
+| 10 | Baby Dragon | `dragon` | `dragonFang` (nanh rồng) | 1.96 | toxic `#7cff6b` | Sừng rồng, cánh dơi, đuôi gai, vảy neon |
+| 11 | Phoenix Angel | `phoenix` | `phoenixHalberd` (kích lửa) | 2.08 | ember `#ffb347` | Mào lửa, cánh lửa lớn, đuôi lửa, hào quang |
+| 12 | Neon God | `god` | `cosmic` (vũ khí vũ trụ) | 2.20 | magenta `#ff62e6` | Vương miện sao, cánh năng lượng, tinh vân/hố đen mini, hạt sao |
 
-- `bodyScale = 0.85 + tier * 0.03` so với bán kính gốc; số chi tiết `ornaments = floor(tier * 1.6)` (gai, cánh, vạch giáp, mảnh bay).
-- Cường độ glow: `glow = 0.35 + tier / 12 * 0.65`; bán kính ground aura: `radius * (1.6 + tier * 0.12)`.
-- Từ cấp 5 trở lên có rune xoay dưới chân; từ cấp 7 có chi tiết chuyển động (cánh vỗ nhẹ, tia điện, mảnh bay); cấp 11–12 có vòng nhật thực/tinh vân xoay.
-- Màu chủ đạo chuyển dần: `CYAN` (1–4) → `VIOLET` pha `CYAN` (5–8) → `MAGENTA` pha `VIOLET` (9–10) → trắng-xanh `#cfe9ff` + `MAGENTA` (11–12).
-- **Chuyển cấp phải có khoảnh khắc**: flash trắng, vòng sóng neon lan ra, particle bùng nổ ngắn, âm thanh (do lớp audio đảm nhiệm).
+Quy tắc tăng tiến:
 
-## 4. Vũ khí
+- `scale` 1.00 → 2.20 (bán kính va chạm = `BASE_RADIUS(22) × scale` → 22 → 48.4px), đầu to chibi rõ hơn theo cấp.
+- Slash trail dài/rộng/dày hơn theo `range` (78 → 222 px) và `arcDeg` (110° → 180°).
+- Camera zoom giảm dần `cameraZoom` 1.000 → 0.820 (× baseZoom; thấy rộng hơn ở cấp cao).
+- **Chuyển cấp phải có khoảnh khắc**: co → bung, flash trắng, sóng xung kích neon, burst hạt, âm thanh; nhảy nhiều cấp gộp 1 event `evolve` (`fromTier`, `merged`) và chỉ tới cấp cao nhất.
 
-- Vẽ bằng path: cán (line dày 3–5px, màu tối) + lưỡi (hình lưỡi liềm/kiếm/đại đao) tô gradient từ màu chủ đạo → trắng ở mép cắt.
-- Mỗi cấp tăng độ dài + trang trí: rune khắc trên lưỡi, tua năng lượng, lưỡi kép (cấp 7+), lưỡi năng lượng (cấp 10+), lưỡi thiên hà (cấp 12).
-- Khi vung: xoay quanh pivot ở tay (~0.35R lệch bên phải người chơi), sweep 140°–200° tuỳ cấp; lưỡi kéo theo vệt sáng.
-- Luôn có **outline phát sáng** ở mép lưỡi (nét 1.5px màu trắng-cyan + shadowBlur nhỏ).
+## 4. Vũ khí (12 loại — `drawWeapon.ts`)
+
+- Vẽ bằng path: cán + lưỡi gradient từ `primary` → trắng ở mép cắt, kèm rune/trang trí riêng theo `weapon`.
+- `wand`, `foxFlame`, `bunnySword`, `knightSword`, `dualBlades`, `katana`, `crystalStaff`, `holySword`, `scythe`, `dragonFang`, `phoenixHalberd`, `cosmic`.
+- Vung theo `weaponAngle` (tách khỏi `angle` của thân); slash arc 3 lớp dùng `range`/`arc` thực của cấp từ event `slash`.
 
 ## 5. VFX bắt buộc
 
@@ -126,7 +132,7 @@ Trần hạt mỗi hiệu ứng (khuyến nghị): dash trail ≤ 24, slash spar
 - **XP orb**: lõi tròn nhỏ màu cyan/toxic + halo glow; dao động nhẹ theo sin; khi bị hút thì tăng tốc về phía người chơi và thu nhỏ dần.
 - **Level-up**: vòng sóng 2–3 lớp nở từ nhân vật, cột sáng mảnh, 25–30 hạt bay lên, flash toàn thân; màu chuyển theo cấp mới.
 - **Đấu trường**: nền tối gradient, các rune/thạch anh phát sáng rải rác (vẽ 1 lần lên offscreen canvas lớn hoặc pattern cache), sương mờ trôi chậm, tàn lửa ambient; biên đấu trường là vòng tròn neon phát sáng (có thể co lại khi sudden death) với vạch cảnh báo khi người chơi tới gần.
-- **Camera**: follow mượt (lerp ~8–10/s), zoom nhẹ theo cấp (1.0 → 0.9 khi cấp cao để thấy rộng hơn), rung nhẹ khi trúng đòn.
+- **Camera**: follow mượt, look-ahead theo vận tốc, zoom theo `cameraZoom` của cấp (1.000 → 0.820, × baseZoom) và `punchZoom` nhẹ khi tiến hóa; rung nhẹ khi trúng đòn.
 
 ## 6. Hiệu năng & kỹ thuật
 
@@ -140,10 +146,11 @@ Trần hạt mỗi hiệu ứng (khuyến nghị): dash trail ≤ 24, slash spar
 ## 7. Checklist chất lượng hình ảnh (bắt buộc tick trước khi báo xong)
 
 - [ ] Nền tối, có chiều sâu (gradient + vignette); neon nổi bật, không chói loè.
-- [ ] Nhân vật đủ 9 layer (aura → shadow → afterimage → thân → giáp → rune → vũ khí → outline/hit flash → VFX), silhouette đọc được ngay cả khi chỉ nhìn bóng.
-- [ ] Nhân vật cấp 1, 4, 7, 10, 12 nhìn khác nhau rõ rệt (kích thước, giáp, cánh, hào quang, màu) — kiểm tra bằng ảnh chụp Playwright.
-- [ ] Vũ khí có lưỡi phát sáng, xoay theo hướng ngắm, khác nhau giữa các cấp.
-- [ ] Slash arc có 3 lớp (neon ngoài, lõi trắng, spark) và tắt dần mượt trong ≤ 0.26s.
+- [ ] Nhân vật đủ layer chibi (ground aura → shadow → afterimage → thân → trang phục/phụ kiện → đầu to + mặt → chi tiết trước → buff aura → vũ khí → outline/hit flash/VFX), silhouette đọc được ngay cả khi chỉ nhìn bóng.
+- [ ] 12 dạng chibi khác nhau rõ rệt (shape, tai/sừng/mũ, cánh, đuôi, vũ khí, màu, kích thước scale 1.0 → 2.2) — kiểm tra bằng ảnh chụp Playwright (menu hiển thị đủ 12 dạng).
+- [ ] Đầu to chibi có mắt long lanh, chớp mắt, con ngươi nhìn theo hướng ngắm, má hồng, miệng biểu cảm; có thở idle, nhún chạy, squash & stretch khi dash, co → bung khi tiến hóa.
+- [ ] Vũ khí có lưỡi phát sáng, xoay theo `weaponAngle`, khác nhau giữa 12 cấp.
+- [ ] Slash arc có 3 lớp (neon ngoài, lõi trắng, spark), dài/rộng/dày theo `range`/`arc` của cấp và tắt dần mượt trong ≤ 0.26s.
 - [ ] Dash có afterimage + vệt sáng + spark, không để lại đối tượng rò rỉ sau khi hết.
 - [ ] Hit flash, damage number, death burst, XP orb, level-up đều hoạt động và dùng pool.
 - [ ] Particle không vượt ngân sách (600 desktop / 250 mobile); không có `new` trong frame loop.

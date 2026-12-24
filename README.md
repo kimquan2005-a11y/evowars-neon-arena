@@ -8,7 +8,8 @@ Game web 2D top-down multiplayer (lấy cảm hứng EvoWars.io): bạn điều 
 
 ## Tính năng nổi bật
 
-- **12 cấp tiến hóa procedural** (Wisp → Cosmic Devourer): silhouette chibi, giáp, cánh, sừng, hào quang, vòng nhật thực/tinh vân và vũ khí đổi theo cấp; camera zoom nhẹ theo cấp.
+- **12 cấp tiến hóa chibi procedural** (Imp → Neon God): Imp, Cat Spirit, Bunny Warrior, Chibi Knight, Shadow Assassin, Chibi Samurai, Cloud Sage, Holy Knight, Chibi Reaper, Baby Dragon, Phoenix Angel, Neon God — đầu to chibi mắt long lanh biết chớp/nhìn theo hướng ngắm, mỗi cấp đổi silhouette (tai mèo, tai thỏ, giáp hiệp sĩ, mũ samurai, mũ phù thủy, hào quang, lưỡi hái, sừng + cánh rồng, cánh lửa phượng hoàng, tinh vân + hố đen mini), vũ khí riêng (gậy phép, lửa hồ ly, kiếm, kiếm hiệp sĩ, song đao, katana, trượng pha lê, thánh kiếm, lưỡi hái, nanh rồng, kích phượng hoàng, vũ khí vũ trụ) và màu chủ đạo riêng; kích thước 1.0× → 2.2×, tầm chém 78 → 222 px, cung quét 110° → 180°, HP 100 → 860, damage 12 → 148, cooldown chém 0.44 → 0.35 s, dash CD 1.60 → 1.05 s, camera zoom mượt 1.0 → 0.82 (hệ số).
+- **Hoạt ảnh nhân vật**: thở nhẹ khi đứng, nhún/nghiêng khi chạy, chém theo nhịp windup → quét → recovery, dash squash & stretch + afterimage mờ dần, hit flash trắng/đỏ + rung nhẹ, tiến hóa co năng lượng → bung + sóng xung kích + flash; nhảy nhiều cấp cùng lúc gộp thành **một** lần tiến hóa (`merged`) với hiệu ứng lớn hơn và đi thẳng tới cấp cao nhất.
 - **EXP tiêu hao cho Lướt/Tăng tốc**: thanh EXP vàng cam dưới HP (`EXP: x/y`, tối đa `100 + cấp*30`), khởi đầu 40 EXP. **Lướt tốn 25 EXP** (cần ≥ 10 EXP, thiếu thì từ chối + nhấp nháy đỏ "THIẾU EXP"); **giữ Tăng tốc** (+38% tốc chạy) tốn 18 EXP/giây và dừng ngay khi hết EXP. Hạ gục địch +40 EXP, mỗi đòn trúng +10 EXP, ăn buff +15 EXP; đầy EXP tự lên cấp (giữ phần dư, tăng max EXP +30, hồi thêm phần HP chênh + 15% max HP mới); chết reset EXP về 0 (không tụt cấp vì tiêu EXP).
 - **Chuyển động & tư thế tách biệt**: thân nhân vật luôn quay theo hướng chạy (hoặc hướng ngắm khi đứng yên), vũ khí + vệt chém quay theo hướng ngắm/vung kiếm độc lập; có thể vừa chạy vừa chém liên tục không khựng, có gia tốc mượt và đẩy tách nhân vật khi va chạm.
 - **20 vật phẩm/buff**: Ngọc XP, Ngọc Cầu Vồng, Bình Máu, Khiên Neon, Cuồng Nộ, Giày Gió, Lưỡi Kiếm Khổng Lồ, Lưỡi Hái Tử Thần, Băng Phong, Hỏa Ngục, Xích Lôi, Hố Đen Mini, Phân Thân Bóng Tối, Nam Châm Vũ Trụ, Đồng Hồ Cát, Bom Tân Tinh, Lông Phượng Hoàng, Áo Choàng Bóng Đêm, Cổng Dịch Chuyển, Kiếm Vệ Tinh — đồng bộ qua snapshot/event, hiển thị chip buff trên HUD.
@@ -72,10 +73,12 @@ Windows/PowerShell: nếu `npm` bị chặn bởi execution policy, dùng `npm.c
 ```bash
 node tests/smoke.mjs solo     # 12/12 PASS — lobby, vào trận, di chuyển, dash, pause, respawn, results, chơi lại, console sạch
 node tests/smoke.mjs mobile   # 25/25 PASS — 390×844 + 844×390, giảm bot về 0 trong lobby, EXP khởi đầu 40/100 trên HUD, tự xoay ngang, joystick đa điểm, nút chém/lướt (tap = lướt tốn 25 EXP, giữ = tăng tốc), HUD không chồng lấn
-node tests/smoke.mjs p2p      # 12/12 PASS — 2 context PeerJS thật: tạo phòng, link mời, lobby, đồng bộ input/snapshot, host rời phòng
+node tests/smoke.mjs evolve   # 19/19 PASS — menu đủ 12 dạng chibi (Imp → Neon God), solo sạch bot/pickup, scale/HP/range/arc/camera zoom tăng dần cấp 1→5, nhảy cấp 5→8 gộp 1 event evolve (merged 3) + banner/toast, cấp 12 scale 2.2/HP 860/zoom rộng nhất/slash dài nhất, HUD đúng tên dạng + cấp
+node tests/smoke.mjs p2p      # 15/15 PASS — 2 context PeerJS thật: tạo phòng, link mời, lobby, đồng bộ input/snapshot, host tiến hóa → guest thấy dạng mới (Chibi Knight scale 1.28/HP 190) + `weaponAngle` vung đúng, host rời phòng
+node tests/smoke.mjs all      # chạy lần lượt solo + mobile + evolve + p2p
 ```
 
-(Dev server cần chạy trước ở `http://localhost:5173`. Kết quả đo bằng Playwright headless Chromium — môi trường headless dùng SwiftShader nên FPS chỉ mang tính tham khảo; smoke mobile giảm lobby về 0 bot để đo điều khiển không bị bot ngắt, solo tự thêm tối thiểu 1 đối thủ nên trận vẫn có 2 người chơi.)
+(Dev server cần chạy trước ở `http://localhost:5173`. Kết quả đo bằng Playwright headless Chromium — môi trường headless dùng SwiftShader nên FPS chỉ mang tính tham khảo (≈9–20 FPS, không phải FPS GPU thật); smoke mobile giảm lobby về 0 bot để đo điều khiển không bị bot ngắt, solo tự thêm tối thiểu 1 đối thủ nên trận vẫn có 2 người chơi. Smoke `evolve` dùng `clearBots()`/`clearPickups()` và `eventsSince()` (debug hook local host-only, không có trong protocol) để arena tất định và bắt đủ event `slash`/`evolve`.)
 
 ## Server Socket.io tùy chọn
 
@@ -110,15 +113,15 @@ npm run deploy:gh-pages  # build + đẩy dist/ lên nhánh gh-pages bằng gh-p
 src/
 ├── main.ts        # composition root: khởi tạo game, nối UI/session/renderer/audio
 ├── core/          # logic thuần: simulation, RoomAuthority, Bot, prediction, Camera, collision, GameLoop
-├── render/        # Canvas 2D procedural: drawPlayer, drawWeapon, itemIcons, VfxSystem, Arena, MatchRenderer
+├── render/        # Canvas 2D procedural: chibiShared/chibiHead/chibiBody, drawPlayer, drawWeapon, itemIcons, VfxSystem, Arena, MatchRenderer
 ├── network/       # NetworkAdapter, RoomSession, protocol, PeerJS/Socket.io adapters, roomCode, ice
 ├── ui/            # MenuScreen, LobbyScreen, Hud, TouchControls, InputController, Overlays, settings
 ├── audio/         # AudioEngine (Web Audio synth SFX + BGM)
-├── shared/        # balance.ts (12 cấp), items.ts (20 vật phẩm), types, constants, evolution, protocol, rng
+├── shared/        # evolution.ts (12 dạng chibi + hệ số scale/tầm/camera), balance.ts, items.ts (20 vật phẩm), types, constants, protocol, rng
 └── styles/        # CSS theo lớp: base, menu, lobby, hud, overlays, touch, responsive
 server/            # (tùy chọn) Node + Socket.io authoritative server
 public/            # favicon.svg, manifest.webmanifest, sw.js (PWA)
-tests/             # smoke.mjs (Playwright: solo | mobile | p2p)
+tests/             # smoke.mjs (Playwright: solo | mobile | evolve | p2p)
 .github/           # workflow mẫu deploy GitHub Pages (chưa push — xem mục Deploy)
 docs/              # ghi chú cấu hình OpenCode
 ```

@@ -1,6 +1,6 @@
 /**
  * End-to-end smoke test for EvoWars: Neon Arena.
- * Usage: node tests/smoke.mjs [solo|mobile|p2p|results|all]
+ * Usage: node tests/smoke.mjs [solo|mobile|evolve|p2p|results|all]
  * Requires the dev server (or preview) to be running; override with BASE_URL.
  */
 import { chromium } from 'playwright';
@@ -455,6 +455,204 @@ async function testMobile(browser) {
   await ctx.close();
 }
 
+// ── Evolution (chibi 12-tier visuals + scaling) ─────────────────────────────
+const EVO_NAMES = [
+  'Imp', 'Cat Spirit', 'Bunny Warrior', 'Chibi Knight', 'Shadow Assassin', 'Chibi Samurai',
+  'Cloud Sage', 'Holy Knight', 'Chibi Reaper', 'Baby Dragon', 'Phoenix Angel', 'Neon God',
+];
+const EVO_XP = [0, 60, 150, 280, 460, 700, 1020, 1440, 1990, 2690, 3590, 4740];
+
+const readEvo = (page) =>
+  page.evaluate(() => {
+    const s = window.__evowars;
+    const snap = s?.latestSnapshot();
+    const p = snap?.players?.find((q) => q.id === s.localId());
+    if (!p) return null;
+    return {
+      stage: snap.stage, players: snap.players.length, tier: p.tier, xp: Math.round(p.xp),
+      scale: p.scale ?? 1, maxHp: p.maxHp, hp: Math.round(p.hp), alive: p.alive,
+      evolveT: p.evolveT ?? 0, zoom: s.cameraZoom(),
+      hudTier: document.querySelector('.hud-tier')?.textContent ?? '',
+    };
+  });
+
+async function waitEvoSettled(page, tier, timeout = 16000) {
+  return page.waitForFunction((t) => {
+    const s = window.__evowars;
+    const p = s?.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+    if (!p || !p.alive || p.tier !== t || (p.evolveT ?? 0) > 0) return false;
+    const banner = document.querySelector('.hud-banner');
+    if (banner && !banner.classList.contains('hidden')) return false;
+    return document.querySelectorAll('.toast').length === 0;
+  }, tier, { timeout }).then(() => true).catch(() => false);
+}
+
+/** Hold attack for `holdMs` and capture local slash events from the deterministic debug event log. */
+async function collectLocalSlashes(page, holdMs) {
+  const cursor = await page.evaluate(() => window.__evowars.eventCursor());
+  await page.mouse.down();
+  await page.waitForTimeout(holdMs);
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  return page.evaluate((c) => {
+    const s = window.__evowars;
+    const id = s.localId();
+    const out = [];
+    for (const r of s.eventsSince(c)) {
+      if (r.e.e === 'slash' && r.e.id === id) out.push({ tier: r.e.tier, range: r.e.range, arc: r.e.arc });
+    }
+    return out;
+  }, cursor);
+}
+
+async function testEvolution(browser) {
+  console.log('\n== EVOLUTION (chibi 12-tier forms, desktop 1280x720) ==');
+  const errors = [];
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await ctx.newPage();
+  track(page, 'evolve', errors);
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await waitState(page, () => window.__evowars?.screen() === 'menu', 15000, 'menu boot');
+  await page.waitForTimeout(500);
+
+  // Menu roster shows all 12 chibi forms.
+  const itemTitles = await page.locator('.evo-item').evaluateAll((els) => els.map((e) => e.getAttribute('title') ?? ''));
+  const stripText = await page.locator('.evo-strip').innerText().catch(() => '');
+  check('menu evolution strip lists 12 forms', itemTitles.length === 12 && EVO_NAMES.every((n) => itemTitles.some((t) => t.includes(n))), `items=${itemTitles.length}`);
+  check('menu evolution strip bookends Imp → Neon God', stripText.includes('Imp → Neon God') && itemTitles[0]?.includes('Imp') && itemTitles[11]?.includes('Neon God'));
+
+  // Enter solo and remove the filler bot for a deterministic arena.
+  await page.click('.btn-play-solo');
+  await waitState(page, () => window.__evowars?.screen() === 'lobby', 8000, 'solo lobby');
+  await page.click('.btn-start');
+  await waitState(page, () => window.__evowars?.phase() === 'countdown' || window.__evowars?.latestSnapshot() !== null, 8000, 'countdown');
+  await page.waitForTimeout(200);
+  const cleared = await page.evaluate(() => {
+    const s = window.__evowars;
+    return { bots: s.clearBots(), pickups: s.clearPickups() };
+  });
+  await waitState(page, () => window.__evowars?.latestSnapshot()?.stage === 'playing', 15000, 'solo playing');
+  await page.waitForTimeout(500);
+  const clearedNow = await page.evaluate(() => window.__evowars.latestSnapshot()?.players?.length ?? 0);
+  check('debug clearBots/clearPickups leave only the local fighter in a clean arena', cleared.bots >= 1 && cleared.pickups > 0 && clearedNow === 1, `cleared=${JSON.stringify(cleared)} players=${clearedNow}`);
+
+  const base = await readEvo(page);
+  check('starts as tier 1 Imp (scale 1.0, HP 100)', base.tier === 0 && base.scale === 1 && base.maxHp === 100 && base.hudTier.includes('Imp'), JSON.stringify(base));
+  const zoom1 = base.zoom;
+
+  // Tier-1 slash arc (range / arc from real slash events).
+  await page.mouse.move(640 + 200, 360 + 30, { steps: 3 });
+  await page.waitForTimeout(150);
+  const slashes1 = await collectLocalSlashes(page, 2200);
+  await page.waitForTimeout(500);
+  const slash1 = slashes1[0] ?? null;
+  check('tier 1 emits slash events with range/arc', !!slash1 && slash1.tier === 0 && slash1.range > 0 && slash1.arc > 0, JSON.stringify(slashes1.slice(0, 3)));
+
+  // Walk tier by tier through tier 5, confirming scale/HP grow and camera zooms out.
+  const journey = [base];
+  for (let i = 1; i <= 4; i++) {
+    const before = await readEvo(page);
+    const need = EVO_XP[i] - before.xp + 3;
+    const granted = await page.evaluate((d) => window.__evowars.grantXp(d), need);
+    const reached = await page.waitForFunction((t) => {
+      const s = window.__evowars;
+      const p = s?.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+      return !!p && p.tier >= t;
+    }, i, { timeout: 7000 }).then(() => true).catch(() => false);
+    const settled = await waitEvoSettled(page, i);
+    const st = await readEvo(page);
+    check(
+      `tier ${i + 1} ${EVO_NAMES[i]}: reached with ${st.scale}x scale, HP ${st.maxHp}, HUD form`,
+      granted && reached && settled && st.tier === i && st.hudTier.includes(EVO_NAMES[i]) && st.scale > before.scale && st.maxHp > before.maxHp && st.zoom < before.zoom - 0.003,
+      JSON.stringify({ scale: st.scale, maxHp: st.maxHp, zoom: +st.zoom.toFixed(3), hud: st.hudTier, settled }),
+    );
+    journey.push(st);
+  }
+  const scalesMono = journey.every((s, i) => i === 0 || s.scale > journey[i - 1].scale);
+  const hpMono = journey.every((s, i) => i === 0 || s.maxHp > journey[i - 1].maxHp);
+  const zoomMono = journey.every((s, i) => i === 0 || s.zoom < journey[i - 1].zoom);
+  check('scale & maxHp strictly rise tier 1→5', scalesMono && hpMono, journey.map((s) => `${s.scale}/${s.maxHp}`).join(' '));
+  check('camera zooms out smoothly tier 1→5', zoomMono && zoom1 - journey[4].zoom > 0.05, `zoom ${zoom1.toFixed(3)} → ${journey[4].zoom.toFixed(3)}`);
+
+  // Tier-5 slash must be longer & wider than tier-1.
+  await page.mouse.move(640 + 220, 360 + 30, { steps: 3 });
+  await page.waitForTimeout(150);
+  const slashes5 = await collectLocalSlashes(page, 2200);
+  await page.waitForTimeout(450);
+  const slash5 = slashes5.find((s) => s.tier === 4) ?? slashes5[0] ?? null;
+  check('higher tier slash has longer reach & wider arc', !!slash1 && !!slash5 && slash5.range > slash1.range && slash5.arc > slash1.arc, `t1=${JSON.stringify(slash1)} t5=${JSON.stringify(slash5)}`);
+  await shot(page, 'evolve-tier5');
+
+  // Merged multi-level jump: tier 5 → tier 8 in one XP grant (three tiers at once).
+  const jumpCursor = await page.evaluate(() => window.__evowars.eventCursor());
+  const preJump = await readEvo(page);
+  const jumpGrant = EVO_XP[7] - preJump.xp + 4;
+  await page.evaluate((d) => window.__evowars.grantXp(d), jumpGrant);
+  const jumpReached = await page.waitForFunction(() => {
+    const s = window.__evowars;
+    const p = s?.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+    return !!p && p.tier >= 7 && (p.evolveT ?? 0) > 0;
+  }, undefined, { timeout: 6000 }).then(() => true).catch(() => false);
+  const jumpNow = await page.evaluate(() => {
+    const banner = document.querySelector('.hud-banner');
+    return {
+      bannerMain: banner?.querySelector('.hud-banner-main')?.textContent ?? '',
+      bannerSub: banner?.querySelector('.hud-banner-sub')?.textContent ?? '',
+      toasts: Array.from(document.querySelectorAll('.toast')).map((t) => t.textContent ?? ''),
+    };
+  });
+  await page.waitForTimeout(350);
+  const jumpEvs = await page.evaluate((c) => window.__evowars.eventsSince(c).map((r) => r.e), jumpCursor);
+  await shot(page, 'evolve-jump-pop');
+  const settled8 = await waitEvoSettled(page, 7);
+  const t8 = await readEvo(page);
+  const jumpEvents = jumpEvs.filter((e) => e.e === 'evolve');
+  const jumpShocks = jumpEvs.filter((e) => e.e === 'shock' && e.kind === 'evolve');
+  check(
+    'multi-level jump emits ONE merged evolve event (tier 5 → 8, merged 3)',
+    jumpReached && jumpEvents.length === 1 && jumpEvents[0].fromTier === 4 && jumpEvents[0].tier === 7 && jumpEvents[0].merged === 3 && jumpShocks.length >= 1,
+    JSON.stringify({ evolves: jumpEvents, shocks: jumpShocks.length }),
+  );
+  check('merged jump reaches Holy Knight with banner/toast at highest form', settled8 && t8.tier === 7 && t8.scale === 1.75 && t8.maxHp === 410 && t8.hudTier.includes('Holy Knight') && jumpNow.toasts.some((x) => x.includes('Holy Knight')) && jumpNow.bannerMain.includes('Holy Knight'), JSON.stringify({ t8, jumpNow }));
+  await shot(page, 'evolve-tier8-full');
+
+  // Final form: Neon God (tier 12) with larger scale / HP / widest slash and max zoom-out.
+  const preMax = await readEvo(page);
+  await page.evaluate((d) => window.__evowars.grantXp(d), EVO_XP[11] - preMax.xp + 4);
+  const reached12 = await page.waitForFunction(() => {
+    const s = window.__evowars;
+    const p = s?.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+    return !!p && p.tier >= 11;
+  }, undefined, { timeout: 8000 }).then(() => true).catch(() => false);
+  const settled12 = await waitEvoSettled(page, 11);
+  const t12 = await readEvo(page);
+  check('reaches final form Neon God (scale 2.2, HP 860, HUD Neon God)', reached12 && settled12 && t12.tier === 11 && t12.scale === 2.2 && t12.maxHp === 860 && t12.hudTier.includes('Neon God'), JSON.stringify(t12));
+  check('final form zooms camera out further than tier 8', t12.zoom < t8.zoom - 0.02, `t8=${t8.zoom.toFixed(3)} t12=${t12.zoom.toFixed(3)}`);
+  await page.mouse.move(640 + 220, 360 + 30, { steps: 3 });
+  await page.waitForTimeout(150);
+  const slashes12 = await collectLocalSlashes(page, 2400);
+  await page.waitForTimeout(400);
+  const slash12 = slashes12.find((s) => s.tier === 11) ?? slashes12[0] ?? null;
+  check('tier-12 slash is wider/longer than tier-5', !!slash5 && !!slash12 && slash12.range > slash5.range && slash12.arc > slash5.arc, `t5=${JSON.stringify(slash5)} t12=${JSON.stringify(slash12)}`);
+  const hudAfter = await page.evaluate(() => {
+    const s = window.__evowars;
+    const p = s.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+    return {
+      hudTier: document.querySelector('.hud-tier')?.textContent ?? '',
+      tier: p?.tier,
+      scale: p?.scale,
+      xpLabel: document.querySelector('.xp-bar')?.textContent ?? '',
+      expLabel: document.querySelector('.exp-bar')?.textContent ?? '',
+      portraitTier: document.querySelector('.hud-portrait-tier')?.textContent ?? '',
+    };
+  });
+  check('HUD shows final form label + XP bar label', hudAfter.hudTier.includes('Neon God') && hudAfter.hudTier.includes('Cấp 12') && hudAfter.xpLabel.includes('XP'), JSON.stringify(hudAfter));
+  await shot(page, 'evolve-tier12-full');
+
+  check('evolution console clean', errors.length === 0, errors.slice(0, 5).join(' | '));
+  await ctx.close();
+}
+
 // ── P2P two-browser ──────────────────────────────────────────────────────────
 async function testP2P(browser) {
   console.log('\n== P2P (2 contexts, PeerJS cloud) ==');
@@ -543,6 +741,77 @@ async function testP2P(browser) {
   await shot(b, 'p2p-guest-game');
   await shot(a, 'p2p-host-game');
 
+  // Host-Authoritative evolution sync: host evolves (merged 0 → tier 4) and aims;
+  // the guest must see the same tier/scale/HP/form + weapon angle in its snapshots.
+  const hostId = ga.localId;
+  await a.evaluate(() => {
+    window.__evowars.clearBots();
+    window.__evowars.clearPickups();
+    window.__evowars.grantXp(300);
+  });
+  const hostEvolved = await a.waitForFunction(() => {
+    const s = window.__evowars;
+    const p = s?.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+    return !!p && p.tier >= 3 && (p.scale ?? 1) > 1.2;
+  }, undefined, { timeout: 8000 }).then(() => true).catch(() => false);
+  const guestSeesEvo = await b.waitForFunction((id) => {
+    const s = window.__evowars;
+    const p = s?.latestSnapshot()?.players?.find((q) => q.id === id);
+    return !!p && p.tier >= 3 && (p.scale ?? 1) > 1.2 && p.maxHp >= 190 && (p.evolveT ?? 0) >= 0;
+  }, hostId, { timeout: 8000 }).then(() => true).catch(() => false);
+  const guestSeesEvoNow = await b.evaluate((id) => {
+    const s = window.__evowars;
+    const p = s?.latestSnapshot()?.players?.find((q) => q.id === id);
+    return p ? { tier: p.tier, scale: p.scale, maxHp: p.maxHp, evolveT: p.evolveT ?? 0, weaponAngle: p.weaponAngle ?? null } : null;
+  }, hostId);
+  check('host evolves to Chibi Knight (tier 4, scale 1.28) via merged XP jump', hostEvolved, 'tier>=3');
+  check(
+    'guest snapshot renders host evolved form (tier 4 / scale 1.28 / HP 190)',
+    guestSeesEvo && guestSeesEvoNow?.tier === 3 && guestSeesEvoNow?.scale === 1.28 && guestSeesEvoNow?.maxHp === 190,
+    JSON.stringify(guestSeesEvoNow),
+  );
+
+  const aimLeft = await (async () => {
+    await a.mouse.move(40, 360, { steps: 3 });
+    await a.waitForTimeout(900);
+    const host = await a.evaluate(() => {
+      const s = window.__evowars;
+      const p = s.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+      return { wa: p?.weaponAngle ?? null };
+    });
+    const guest = await b.evaluate((id) => {
+      const p = window.__evowars.latestSnapshot()?.players?.find((q) => q.id === id);
+      return { wa: p?.weaponAngle ?? null };
+    }, hostId);
+    return { host, guest };
+  })();
+  const aimRight = await (async () => {
+    await a.mouse.move(1240, 360, { steps: 3 });
+    await a.waitForTimeout(900);
+    const host = await a.evaluate(() => {
+      const s = window.__evowars;
+      const p = s.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+      return { wa: p?.weaponAngle ?? null, atk: p?.atk ?? null };
+    });
+    const guest = await b.evaluate((id) => {
+      const p = window.__evowars.latestSnapshot()?.players?.find((q) => q.id === id);
+      return { wa: p?.weaponAngle ?? null, atk: p?.atk ?? null, scale: p?.scale };
+    }, hostId);
+    return { host, guest };
+  })();
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const diffLeft = aimLeft.host.wa !== null && aimLeft.guest.wa !== null ? Math.abs(wrap(aimLeft.host.wa - aimLeft.guest.wa)) : 9;
+  const diffRight = aimRight.host.wa !== null && aimRight.guest.wa !== null ? Math.abs(wrap(aimRight.host.wa - aimRight.guest.wa)) : 9;
+  const swing = aimLeft.guest.wa !== null && aimRight.guest.wa !== null ? Math.abs(wrap(aimRight.guest.wa - aimLeft.guest.wa)) : 0;
+  check(
+    'guest sees host weapon angle swing as host aims left → right',
+    diffLeft < 0.3 && diffRight < 0.3 && swing > 1.2,
+    `left host=${aimLeft.host.wa?.toFixed(2)} guest=${aimLeft.guest.wa?.toFixed(2)} right host=${aimRight.host.wa?.toFixed(2)} guest=${aimRight.guest.wa?.toFixed(2)} swing=${swing.toFixed(2)}`,
+  );
+  await b.waitForTimeout(400);
+  await shot(b, 'p2p-guest-sees-evolved-host');
+  await shot(a, 'p2p-host-evolved');
+
   // Host leaves mid-match → guest gets host-left overlay.
   await a.keyboard.press('Escape');
   await a.waitForTimeout(300);
@@ -567,6 +836,7 @@ const browser = await chromium.launch({ headless: true, args: ['--autoplay-polic
 try {
   if (mode === 'all' || mode === 'solo') await testSolo(browser);
   if (mode === 'all' || mode === 'mobile') await testMobile(browser);
+  if (mode === 'all' || mode === 'evolve') await testEvolution(browser);
   if (mode === 'all' || mode === 'p2p') await testP2P(browser);
 } catch (e) {
   failures++;

@@ -539,6 +539,16 @@ export class RoomSession {
     return this.hostAuthority?.debugGrantExp(this.localPeerId, amount) ?? false;
   }
 
+  /** Dev/test helper (host only): remove all bots so only humans remain in the sim. */
+  debugClearBots(): number {
+    return this.hostAuthority?.debugClearBots() ?? 0;
+  }
+
+  /** Dev/test helper (host only): clear pickups + stop ambient orb/item spawning. */
+  debugClearPickups(): number {
+    return this.hostAuthority?.debugClearPickups() ?? 0;
+  }
+
   /** Dev/test helper (host only): spawn an item near the local participant. */
   debugSpawnPickup(kind: PickupKind, offset = 84): boolean {
     return this.hostAuthority?.debugSpawnPickup(this.localPeerId, kind, offset) ?? false;

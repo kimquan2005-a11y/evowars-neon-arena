@@ -3,13 +3,15 @@
 > Luôn đọc file này đầu tiên khi tiếp tục phiên làm việc. Cập nhật sau mỗi giai đoạn.
 
 ## Trạng thái tổng
-- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** (mã nguồn + nâng cấp + tối ưu chuyển động + đợt nâng cấp brief mới: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy + đợt **EXP tiêu hao / tách thân–vũ khí / mobile tự xoay ngang** — đã commit, push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/).
+- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** — đã hoàn tất đợt **nâng cấp nhân vật chibi 12 dạng tiến hóa + hoạt ảnh + scale/camera theo cấp** (source + docs + test), đã commit/push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/. (Các đợt trước đã xong: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy, EXP tiêu hao / tách thân–vũ khí / mobile tự xoay ngang.)
 - Typecheck: **PASS** (`npm run typecheck`).
 - Build: **PASS** (`npm run build` → `dist/`, `base: './'`).
 - Smoke tests (Playwright headless Chromium):
   - `node tests/smoke.mjs solo` → **12/12 PASS** (lobby, vào trận, di chuyển, dash, pause, respawn chờ nút `.ready` lâu hơn do headless chậm, results, chơi lại, console sạch).
-  - `node tests/smoke.mjs mobile` → **25/25 PASS** (giảm bot về 0 trong lobby — solo tự thêm 1 đối thủ tối thiểu; thêm check EXP khởi đầu 40/100 + HUD `EXP: 40/100`; tự xoay ngang, joystick đa điểm, chém/lướt, dash tốn 25 EXP bật cooldown, HUD không chồng lấn).
-  - `node tests/smoke.mjs p2p` → **12/12 PASS** (2 context, PeerJS cloud thật).
+  - `node tests/smoke.mjs mobile` → **25/25 PASS** (giảm bot về 0 trong lobby — solo tự thêm 1 đối thủ tối thiểu; EXP khởi đầu 40/100 + HUD `EXP: 40/100`; tự xoay ngang, joystick đa điểm, chém/lướt, dash tốn 25 EXP bật cooldown, HUD không chồng lấn).
+  - `node tests/smoke.mjs evolve` → **19/19 PASS** (menu đủ 12 dạng Imp → Neon God; `clearBots()`/`clearPickups()` cho arena tất định; tier 1 Imp scale 1.0/HP 100/zoom 0.80; tier 2–5 Cat Spirit → Shadow Assassin scale 1.08→1.40, HP 125→230, zoom 0.77→0.73, HUD tên dạng; slash event tier 1 range 78/arc 1.92 rad → tier 5 range 114/arc 2.269 → tier 12 range 222/arc π; jump 5→8 gộp đúng 1 event `evolve {fromTier:4, tier:7, merged:3}` + banner/toast "Holy Knight"; tier 12 Neon God scale 2.2/HP 860/zoom rộng nhất; console sạch).
+  - `node tests/smoke.mjs p2p` → **15/15 PASS** (2 context PeerJS cloud thật: tạo phòng 5 ký tự, link mời, lobby 7 người, đồng bộ input/snapshot, host nhận XP lên Chibi Knight tier 4 scale 1.28/HP 190, guest thấy dạng tiến hóa + `weaponAngle` vung đúng, host rời phòng → overlay; console sạch).
+- Gallery ảnh 12 dạng (`.playwright-mcp/gallery-final.mjs`, không commit): đủ 12 dạng settled + pop-frame tiến hóa (tier 2/4/12) + slash tier 1/8/12 + dash afterimage tier 12 + jump gộp (0→4)/settled + mobile 844×390 (tier 1→4, touch=2) + mobile-dọc 390×844 (auto `.force-landscape`); **0 console error/warning**.
 - Server tùy chọn (`server/`): mã nguồn hoàn chỉnh, **chưa cài dependency / chưa smoke-test** trong phiên này.
 - Deploy: **đã deploy** — repo công khai `https://github.com/kimquan2005-a11y/evowars-neon-arena` (nhánh `main`, commit `4b8b46e`), bản chạy tại `https://kimquan2005-a11y.github.io/evowars-neon-arena/` (nhánh `gh-pages` `593e76f`, build `index-LhEge8o3.js`/`index-BghqiApB.css`; Pages build `built`; kiểm tra live bằng HTTP + Playwright: manifest `orientation: landscape`, vào solo có 6 người, `exp=40/100`, HUD `EXP: 40/100`, có `weaponAngle`, 0 console error/warning).
 - Workflow `.github/workflows/deploy.yml`: giữ local, chưa push (token thiếu scope `workflow`); muốn CI tự deploy thì thêm qua GitHub UI rồi đổi Pages Source sang GitHub Actions.
@@ -93,14 +95,38 @@
 - Smoke tests Playwright: `node tests/smoke.mjs solo` **12/12 PASS**, `mobile` **25/25 PASS**, `p2p` **12/12 PASS** (console sạch; mobile giảm lobby về 0 bot để bot không ngắt phép đo joystick/dash — solo tự thêm tối thiểu 1 đối thủ khi 0 bot; chờ nút hồi sinh `.ready` tới 20s vì headless chậm hơn đồng hồ thật; thêm check EXP khởi đầu 40/100 + HUD `EXP: 40/100` và lobby giảm được về 0 bot).
 - Giới hạn: headless dùng SwiftShader (~10–17 FPS) nên tốc độ/tiêu hao đo theo **tick mô phỏng** (không theo đồng hồ thực); cảm giác 60 FPS trên GPU thật chưa đo được trong môi trường này. Đoạn đóng guest → host dọn entity sau ~10s vẫn giữ `players.length = 2` trong lúc đo.
 
+## Đợt nâng cấp chibi 12 dạng tiến hóa + hoạt ảnh (đang hoàn tất)
+
+### Dữ liệu & cân bằng
+- `src/shared/evolution.ts` là nguồn sự thật duy nhất: 12 dạng chibi (`shape` + `weapon` + `traits` + 4 màu primary/secondary/gem/trail + tên/title/mô tả) kèm `EvolutionProfile` (scale 1.00→2.20, attackReach 78→222px, arcDeg 110°→180°, moveSpeed 240→262, attackCooldown 0.44→0.35s, maxHp 100→860, damage 12→148, dashCooldown 1.60→1.05s, cameraZoom 1.000→0.820, xpToReach 0→4740).
+- Danh sách 12 dạng: Imp (wand) → Cat Spirit (foxFlame) → Bunny Warrior (bunnySword) → Chibi Knight (knightSword) → Shadow Assassin (dualBlades) → Chibi Samurai (katana) → Cloud Sage (crystalStaff) → Holy Knight (holySword) → Chibi Reaper (scythe) → Baby Dragon (dragonFang) → Phoenix Angel (phoenixHalberd) → Neon God (cosmic).
+- `balance.ts` suy ra `TierBalance`/`TIER_TABLE`/`getTierBalance` từ `EVOLUTIONS` (không nhân đôi số), radius = `BASE_RADIUS(22) * scale`.
+- `types.ts`: `CharacterShape`, `WeaponKind`...; `PlayerSnapshot` thêm `scale`, `moving`, `evolveT?`, `evolvePower?` (additive); `evolve` event thêm `fromTier`, `merged?`; `slash` event mang `range`, `arc`, `tier`, `combo?`.
+
+### Render & hoạt ảnh (`src/render/`)
+- `chibiShared.ts`, `chibiHead.ts`, `chibiBody.ts`, `drawPlayer.ts`, `drawWeapon.ts` viết lại theo hướng chibi đầu to: layer ground aura → shadow → afterimage → thân → trang phục/phụ kiện sau lưng (tai/sừng/mũ, cánh, đuôi, áo choàng, khiên) → đầu to + mắt long lanh/chớp mắt/con ngươi nhìn theo hướng ngắm/má hồng/miệng biểu cảm → chi tiết trước → buff aura → vũ khí riêng (12 loại) theo `weaponAngle` → hit flash/evolve/bloom.
+- Hoạt ảnh: thở idle, chớp mắt, nhún/nghiêng chạy, windup → active → recovery khi chém, squash & stretch + afterimage khi dash, hit flash trắng/đỏ + rung, evolve co → bung overshoot + flash + sóng xung kích + burst; nhảy nhiều cấp gộp một hiệu ứng lớn theo `merged`/`evolvePower`.
+- `MatchRenderer.ts`/`VfxSystem.ts`/`Camera.ts`: nội suy `scale`/`weaponAngle`/`evolveT`; slash arc dùng `range`/`arc` thực của cấp (dài/rộng/dày hơn theo cấp); camera zoom theo `cameraZoom` (1.000→0.820) + `punchZoom` khi tiến hóa; sóng tiến hóa gộp tối đa 3 vòng; bỏ nhãn chữ world-space gây rối; gradient/path cache.
+
+### Mạng & HUD
+- `PROTOCOL_VERSION = 2`; snapshot thêm `scale`/`moving`/`evolveT`/`evolvePower`/`weaponAngle` (evolve* lược khi ≤ 0); event `evolve` kèm `fromTier`/`merged`; host phát 1 event `evolve` + 1 `shock(kind:'evolve')` cho mỗi lần tiến hóa (kể cả nhảy nhiều cấp).
+- `Hud.ts` + CSS: tên dạng + cấp + title (`.hud-tier`), banner tiến hóa (`TIẾN HÓA ×N · Title · CẤP k`) + toast, strip 12 dạng ở menu; HUD đọc `getEvolution(tier)` động.
+- Debug host-only cho test/gallery: `clearBots()`, `clearPickups()` (tắt spawn ambient), `eventCursor()`, `eventsSince(cursor)` (ring buffer event ghi tại `onSnapshot`); không có trong protocol.
+
+### Kiểm chứng đợt chibi
+- `npm run typecheck` PASS; `npm run build` PASS.
+- Smoke: `evolve` **19/19 PASS**, `solo` **12/12 PASS**, `mobile` **25/25 PASS**, `p2p` **15/15 PASS** (tổng **71/71**).
+- Gallery ảnh: 12/12 dạng settled đúng scale/HP/zoom/tên HUD; pop-frame tier 2/4/12; slash tier 1/8/12; dash tier 12; jump gộp + settle; mobile ngang + dọc tự xoay; 0 console error/warning.
+
 ## Việc tiếp theo
 1. ~~Khởi tạo git repo, commit, tạo repo GitHub `kimquan2005-a11y/evowars-neon-arena`, push `main`.~~ (xong)
 2. ~~Deploy GitHub Pages và kiểm tra URL công khai.~~ (xong — nhánh `gh-pages`)
 3. (Tùy chọn) Thêm workflow `.github/workflows/deploy.yml` qua GitHub UI (cần scope `workflow`) để CI tự deploy khi push `main`.
 4. (Tùy chọn) Cài dependency + typecheck + smoke-test server Socket.io.
-5. (Tùy chọn) Bổ sung assertion smoke riêng cho nâng cấp (tiến hóa nhiều cấp, zoom camera, nhặt item đồng bộ giữa 2 peer) và đo độ mượt ở trình duyệt GPU thật 60 FPS (môi trường hiện tại chặn cửa sổ Chromium headed; headless dùng SwiftShader ~10 FPS).
+5. (Tùy chọn) Bổ sung assertion P2P nhiều hơn (item/buff đồng bộ, reconnect) và đo FPS thật 60 FPS trên trình duyệt GPU (môi trường hiện tại chặn headed Chromium; headless dùng SwiftShader ~9–20 FPS).
 
 ## Hạn chế đã biết
-- Headless Playwright dùng SwiftShader (7–11 FPS) nên không đo được cảm giác 60 FPS thật; logic dự đoán/nội suy đã được kiểm chứng bằng số liệu ở mức frame (dash ~180 px, không giật lùi khi đủ frame).
+- Headless Playwright dùng SwiftShader (≈9–20 FPS, có lúc tụt do máy bận) nên không đo được cảm giác 60 FPS thật; đã kiểm chứng bằng số liệu logic (scale/HP/zoom/range/arc/event) và ảnh chụp từng khung.
 - P2P phụ thuộc PeerJS broker công khai + STUN; mạng NAT đối xứng cần cấu hình TURN (`VITE_TURN_*`).
-- `tests/smoke.mjs` chưa có assertion riêng cho nâng cấp (items/buff/zoom).
+- Cửa sổ Chromium headed bị Windows Application Control chặn → chỉ chạy headless.
+- `tests/smoke.mjs` dùng debug hook local host-only (`grantXp`, `clearBots`, `clearPickups`, `eventsSince`) để test tất định; không có hook nào được gửi qua mạng hay tồn tại trên server.

@@ -73,32 +73,36 @@ export interface NetworkAdapter {
 
 ## 5. Protocol (`protocol.ts`)
 
-- Mọi message: `{ v: PROTOCOL_VERSION, t: string, ... }`. `PROTOCOL_VERSION = 1`. Khác version → từ chối kèm lý do.
-- Phân loại: `P2P_Hello/Welcome`, `P2P_Input`, `P2P_Ping/Pong`; `S2C_*` host→client.
-- **Discriminated union** + type guard `parseNetMessage(raw: unknown): NetMessage | null`; giới hạn kích thước message (≤ 8KB), từ chối mảng/object lạ.
+- Mọi message: `{ v: PROTOCOL_VERSION, t: string, seq? }`. `PROTOCOL_VERSION = 2` (bản 1 cũ bị từ chối kèm lý do `version`). Khác version → từ chối kèm lý do.
+- Phân loại trong `src/shared/protocol.ts`: client→host (`hello`, `input`, `respawn`, `ping`, ...) và host→client (`welcome`, `lobby`, `snapshot`, `notice`, `error`, `pong`, `hostLeft`).
+- **Discriminated union** + type guard `isAdapterMessage` / `isC2H` / `isH2C` trong `protocol.ts`; giới hạn kích thước message (≤ 8KB), từ chối mảng/object lạ.
 
 ```ts
-type Vec2 = { x: number; y: number }
-
-type P2P_Hello   = { v: 1; t: 'hello'; name: string; skinSeed: number }
-type P2P_Welcome = { v: 1; t: 'welcome'; yourId: PeerId; lobby: LobbyState; matchPhase: MatchPhase; snapshot: Snapshot | null }
-type P2P_Rejected= { v: 1; t: 'rejected'; reason: 'full' | 'version' | 'started' | 'banned' }
-type P2P_Input   = { v: 1; t: 'input'; seq: number; moveX: number; moveY: number; aimX: number; aimY: number; attack: boolean; dash: boolean; clientTime: number }
-type S2C_Lobby  = { v: 1; t: 'lobby'; lobby: LobbyState; seq: number }
-type S2C_Start  = { v: 1; t: 'start'; matchId: string; seed: number; startsAt: number }
-type S2C_Snapshot = { v: 1; t: 'snap'; seq: number; tick: number; hostTime: number; ackInputSeq: Record<PeerId, number>; self: PlayerSnapshot; players: PlayerSnapshot[]; orbs: OrbSnapshot[]; slashes: SlashEvent[]; hits: HitEvent[]; events: GameEvent[] }
-type S2C_Event  = { v: 1; t: 'evt'; events: GameEvent[] }          // level-up, kill, match end... (có thể gộp trong snapshot)
-type P2P_Ping    = { v: 1; t: 'ping'; id: number; clientTime: number }
-type P2P_Pong    = { v: 1; t: 'pong'; id: number; clientTime: number; hostTime: number }
+// Khái niệm (xem src/shared/protocol.ts + types.ts cho định nghĩa chính xác)
+type C2H_Hello = { v: 2; t: 'hello'; seq: number; clientId: PeerId; profile: PlayerProfile }
+type C2H_Input = { v: 2; t: 'input'; seq: number; input: ClientInput } // seq là input seq; ClientInput có thể có sprint?
+type H2C_Welcome = { v: 2; t: 'welcome'; lobby: LobbyState }
+type H2C_Lobby   = { v: 2; t: 'lobby'; lobby: LobbyState }
+type H2C_Snapshot = { v: 2; t: 'snapshot'; seq: number; snap: Snapshot }
+type H2C_Notice  = { v: 2; t: 'notice'; message: string; kind?: 'info' | 'success' | 'warn' }
+type H2C_Error   = { v: 2; t: 'error'; code: string; message: string }
+type H2C_Pong    = { v: 2; t: 'pong'; seq: number; ts: number }
+type H2C_HostLeft= { v: 2; t: 'hostLeft'; reason?: string }
 ```
+
+Trường mới trong `Snapshot`/`PlayerSnapshot` (tất cả **additive**, phía đọc dùng mặc định):
+
+- `PlayerSnapshot`: `tier` (0-based), `xp`, `scale`, `maxHp`, `hp`, `atk` (`'idle' | 'windup' | 'active' | 'recovery'`), `atkProg`, `atkAngle`, `atkDir`, `weaponAngle` (tách khỏi `angle` của thân), `slashCombo`, `moving`, `dashActive`, `dashCd`, `hit`, `alive`, `color`, `aura`, `exp`, `maxExp`, `totalExp`, `sprinting`, `buffs`, **`evolveT?`**, **`evolvePower?`** (hai trường `evolve*` bị lược khỏi snapshot khi `evolveT <= 0` để tiết kiệm byte).
+- `GameEvent`: `slash` (kèm `range`, `arc`, `tier`, `dir`, `combo?`), `evolve` (kèm `fromTier`, `merged?` — gộp mọi cấp nhảy trong một lần), `shock` (kèm `kind: 'evolve' | ...`, `radius`), `hit`, `dash`, `death`, `respawn`, `pickup`, `exp` (`kind: 'levelup' | 'spend' | 'deny'`), ...
+- Client **không bao giờ** gửi vị trí/HP/damage/kill/tier/XP; mọi thay đổi từ snapshot/event của host. Client nội suy `scale`/`weaponAngle`/`evolveT` để hiển thị mượt; hiệu ứng tiến hóa phát theo event `evolve` (kèm `shock`).
 
 Nguyên tắc dữ liệu:
 
-- `InputFrame`: `moveX/moveY` chuẩn hoá [-1, 1] (độ dài ≤ 1), `aimX/aimY` là vector đơn vị (hoặc góc), `attack/dash` boolean. Host **clamp** mọi giá trị, bỏ qua input sai.
-- `Snapshot`: gửi **15–20 Hz** (mặc định 15 Hz = 66.7ms). Chỉ gửi trường cần cho render; làm tròn/quantize toạ độ (VD 0.1px) và HP (số nguyên) để giảm byte; bỏ entity ngoài tầm nhìn client nếu cần tối ưu.
-- `events` (kill, level-up, hit, match end) gửi kèm snapshot hoặc message riêng đảm bảo tin cậy; client chỉ **hiển thị** theo event của host, không tự tính.
-- Input client→host: **30 Hz** hoặc mỗi khi có thay đổi; gộp bằng bitmask nhỏ gọn; kèm `seq` tăng dần. Host trả `ackInputSeq` trong snapshot để client reconciliation.
-- Heartbeat `ping/pong` mỗi 1–2s để đo RTT và phát hiện dead peer.
+- `ClientInput`: `moveX/moveY` chuẩn hoá [-1, 1] (độ dài ≤ 1), `aim` là góc (radian), `attack` boolean, `dashSeq` (đếm lần dash), `sprint?` boolean. Host **clamp** mọi giá trị, bỏ qua input sai/trùng `seq`, giới hạn tốc độ input.
+- `Snapshot`: gửi **15 Hz** (mỗi 2 tick mô phỏng 30 Hz, ~66.7ms). Chỉ gửi trường cần cho render; làm tròn/quantize toạ độ và HP để giảm byte.
+- `events` gửi kèm snapshot; mỗi snapshot chỉ chứa event mới của các tick vừa qua (client/test dedupe theo `snap.tick`, không theo `snap.seq`). Client chỉ **hiển thị** theo event của host, không tự tính.
+- Input client→host: **30 Hz**; kèm `seq` tăng dần. Host trả `ack` (input seq đã áp dụng) trong snapshot để client reconciliation.
+- Heartbeat `ping/pong` định kỳ để đo RTT và phát hiện dead peer.
 
 ## 6. Luồng phòng & Lobby
 
@@ -118,7 +122,8 @@ Lobby UI không được tự bịa trạng thái: chỉ render từ `lobby` sta
 - **HP/XP/Kill/Combo/Leaderboard**: luôn hiển thị theo snapshot host, không dự đoán (tránh sai lệch).
 - **Góc xoay**: nội suy góc ngắn nhất (xử lý wrap -π/π).
 - **Hiệu ứng**: slash/hit/level-up phát theo `events` từ host (có `id` để không phát trùng khi snapshot bị gửi lại); hiệu ứng trang trí cục bộ (ambient ember) chạy độc lập.
-- **Tick**: host mô phỏng fixed timestep 60Hz; snapshot ở 15Hz; client render 60fps bằng nội suy.
+- **Tick**: host mô phỏng fixed timestep 30 Hz (`FIXED_DT = 1/30`); snapshot ở 15 Hz (`SNAPSHOT_EVERY_TICKS = 2`); client render 60fps bằng nội suy (`INTERP_DELAY_MS = 110`).
+- **Tiến hóa / chibi**: `evolveT` (thời lượng hiệu ứng) và `evolvePower` (cường độ theo `merged`) đi kèm snapshot để client vẽ co → bung; event `evolve` + `shock(kind:'evolve')` kích hoạt flash/sóng xung kích/burst và `punchZoom`; `weaponAngle` cho phép client thấy hướng vũ khí đúng dù thân quay hướng chạy.
 
 ## 8. Reconnect & lỗi
 
@@ -146,7 +151,13 @@ Lobby UI không được tự bịa trạng thái: chỉ render từ `lobby` sta
 - Protocol message giữ nguyên; khi chuyển server mode, **server** đóng vai host (role `'host'` logic) — client không đổi code gameplay.
 - Không bắt buộc hoàn thành trong 7 bước đầu; chỉ thêm khi P2P không đáp ứng (NAT xấu, cần chống hack mạnh, > 8 người).
 
-## 11. Kiểm thử mạng bằng Playwright MCP (bắt buộc)
+## 11. Debug hooks phía host (chỉ local, không qua mạng)
+
+- `window.__evowars` (khai báo trong `main.ts`) là bề mặt test/gallery local host-only: `screen`, `mode`, `phase`, `localId`, `roomCode`, `latestSnapshot`, `fps`, `cameraZoom`, `renderPos`, `grantXp`, `grantExp`, `spawnPickup`, `clearBots`, `clearPickups`, `eventCursor`, `eventsSince(cursor)`.
+- `eventsSince(cursor)` là ring buffer 600 event gần nhất ghi tại `onSnapshot` (dedupe theo object snapshot) — dùng cho test cần bắt event ngắn hạn (slash/evolve) mà không bị lỡ tick do main thread bận.
+- `clearBots()` xoá bot để gallery/smoke tất định (solo tự thêm 1 bot khi < 2 người); `clearPickups()` xoá orb/item đang có, đặt `itemAlive = 0`, tắt spawn ambient (`debugPickupsOff = true`) — chỉ dùng trong test. Không expose các hàm này qua giao thức mạng; client từ xa không gọi được.
+
+## 12. Kiểm thử mạng bằng Playwright MCP (bắt buộc)
 
 1. Chạy `npm run dev` (nền), mở **2 tab/context** (hoặc 2 phiên Playwright) tới `http://localhost:5173`.
 2. Tab A: tạo phòng → đọc mã 5 ký tự trên màn hình.

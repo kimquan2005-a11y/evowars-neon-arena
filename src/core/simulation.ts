@@ -163,6 +163,8 @@ export class GameSim implements BotWorld {
   private holeSeq = 0;
   private xpSpawnTimer = 0;
   private itemSpawnTimer = 0;
+  /** Test-only switch: stop ambient orb/item spawning after `debugClearPickups`. */
+  private debugPickupsOff = false;
   /** Per pickup-kind respawn cooldown (seconds). */
   private readonly itemTimers: number[] = new Array<number>(PICKUP_KINDS.length).fill(0);
   /** Per pickup-kind alive count (kept in sync by spawnPickup/removePickup). */
@@ -248,6 +250,22 @@ export class GameSim implements BotWorld {
     return out;
   }
 
+  /** Emit one merged evolve event + shockwave and start the pop animation. */
+  private triggerEvolve(p: SimPlayer, oldTier: number, newTier: number): void {
+    const merged = Math.max(1, newTier - oldTier);
+    const evo = getEvolution(newTier);
+    p.evolveT = 0.55 + merged * 0.12;
+    p.evolvePower = clamp(merged / 3, 0.35, 1);
+    this.emit({
+      e: 'evolve', id: p.id, x: round1(p.x), y: round1(p.y), tier: newTier, name: evo.name,
+      color: p.color, aura: p.aura, fromTier: oldTier, ...(merged > 1 ? { merged } : {}),
+    });
+    this.emit({
+      e: 'shock', x: round1(p.x), y: round1(p.y), radius: 130 + newTier * 16,
+      color: evo.primary, kind: 'evolve',
+    });
+  }
+
   addXp(p: SimPlayer, amount: number, allowEvolve = true): void {
     if (!allowEvolve || amount <= 0) {
       p.xp = Math.max(0, Math.round(p.xp + amount));
@@ -255,20 +273,7 @@ export class GameSim implements BotWorld {
     }
     if (!p.alive) return;
     const res = applyXpToPlayer(p, amount);
-    if (res.evolved) {
-      // Emit one evolve event per tier gained so multi-tier pickups chain their pop + shockwave.
-      for (let t = res.oldTier + 1; t <= res.newTier; t++) {
-        const evo = getEvolution(t);
-        this.emit({
-          e: 'evolve', id: p.id, x: round1(p.x), y: round1(p.y), tier: t,
-          name: evo.name, color: p.color, aura: p.aura,
-        });
-        this.emit({
-          e: 'shock', x: round1(p.x), y: round1(p.y), radius: 130 + t * 16,
-          color: evo.primary, kind: 'evolve',
-        });
-      }
-    }
+    if (res.evolved) this.triggerEvolve(p, res.oldTier, res.newTier);
   }
 
   /**
@@ -279,17 +284,7 @@ export class GameSim implements BotWorld {
     if (!p.alive || p.eliminated || amount <= 0) return;
     const res = applyExpGain(p, amount);
     if (res.levelUps <= 0) return;
-    for (let t = res.oldTier + 1; t <= res.newTier; t++) {
-      const evo = getEvolution(t);
-      this.emit({
-        e: 'evolve', id: p.id, x: round1(p.x), y: round1(p.y), tier: t,
-        name: evo.name, color: p.color, aura: p.aura,
-      });
-      this.emit({
-        e: 'shock', x: round1(p.x), y: round1(p.y), radius: 130 + t * 16,
-        color: evo.primary, kind: 'evolve',
-      });
-    }
+    this.triggerEvolve(p, res.oldTier, res.newTier);
     const evo = getEvolution(p.tier);
     this.emit({
       e: 'exp', kind: 'levelup', id: p.id, x: round1(p.x), y: round1(p.y),
@@ -303,6 +298,27 @@ export class GameSim implements BotWorld {
     if (!p || !p.alive || p.eliminated) return false;
     this.grantExp(p, Math.max(0, Math.round(amount)));
     return true;
+  }
+
+  /** Dev/test helper: remove every bot from the live match (host-side only). */
+  debugClearBots(): number {
+    const ids: string[] = [];
+    for (const p of this.players.values()) if (p.bot) ids.push(p.id);
+    for (const id of ids) this.players.delete(id);
+    return ids.length;
+  }
+
+  /**
+   * Dev/test helper (host-side only): clear every pickup on the field and stop
+   * ambient orb/item spawning so scripted XP checks are not perturbed by random orbs.
+   * Explicit `debugSpawnPickup` pickups (and XP dropped by kills) still work.
+   */
+  debugClearPickups(): number {
+    const n = this.pickups.size;
+    this.pickups.clear();
+    for (let i = 0; i < this.itemAlive.length; i++) this.itemAlive[i] = 0;
+    this.debugPickupsOff = true;
+    return n;
   }
 
   // ── Fixed step ──────────────────────────────────────────────────────────────
@@ -472,6 +488,7 @@ export class GameSim implements BotWorld {
     if (p.dashTimer > 0) p.dashTimer = Math.max(0, p.dashTimer - dt);
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
     if (p.hitFlash > 0) p.hitFlash = Math.max(0, p.hitFlash - dt);
+    if (p.evolveT > 0) p.evolveT = Math.max(0, p.evolveT - dt);
     if (p.slow > 0) p.slow = Math.max(0, p.slow - dt);
     // Hết cửa sổ combo chém → xoá chuỗi + ẩn chỉ báo HUD.
     if ((p.slashStreak > 0 || p.slashCombo > 0) && this.elapsed - p.lastSlashAt > SLASH_COMBO_WINDOW) {
@@ -545,6 +562,7 @@ export class GameSim implements BotWorld {
     const bal = getTierBalance(p.tier);
     if (p.dashTime > 0) {
       p.sprinting = false;
+      p.moving = true;
       const move = Math.min(p.dashTime, dt);
       const dist = bal.dashSpeed * move;
       p.x += p.dashDirX * dist;
@@ -568,6 +586,7 @@ export class GameSim implements BotWorld {
         my /= len;
       }
       const moving = len > 0.05;
+      p.moving = moving;
       // Tăng tốc (sprint): giữ nút, tốn EXP mỗi giây; hết EXP dừng ngay.
       let sprinting = false;
       if (p.input.sprint === true && moving && p.exp > 0) {
@@ -763,6 +782,7 @@ export class GameSim implements BotWorld {
     victim.vx = 0;
     victim.vy = 0;
     victim.dashTime = 0;
+    victim.moving = false;
     // Chết → EXP tiêu hao reset về 0 (không ảnh hưởng cấp tiến hóa do EXP).
     victim.exp = 0;
     victim.sprinting = false;
@@ -1202,7 +1222,9 @@ export class GameSim implements BotWorld {
     const xpTarget = sudden ? ORB_SUDDEN_TARGET : ORB_AMBIENT_TARGET;
     const xpInterval = sudden ? ORB_SUDDEN_SPAWN_INTERVAL : ORB_AMBIENT_SPAWN_INTERVAL;
     this.xpSpawnTimer += dt;
-    if (xpCount < xpTarget) {
+    if (this.debugPickupsOff) {
+      // Test mode: skip ambient spawns; aging, magnet pull and collection below still run.
+    } else if (xpCount < xpTarget) {
       while (this.xpSpawnTimer >= xpInterval && (this.itemAlive[ITEM_INDEX.xp] ?? 0) < xpTarget) {
         this.xpSpawnTimer -= xpInterval;
         const pos = this.randomPickupPos(0.92);
@@ -1214,7 +1236,7 @@ export class GameSim implements BotWorld {
 
     // Random special items (weighted by rarity, respecting maxAlive + respawn cooldowns).
     this.itemSpawnTimer += dt;
-    if (this.itemSpawnTimer >= ITEM_SPAWN_INTERVAL) {
+    if (!this.debugPickupsOff && this.itemSpawnTimer >= ITEM_SPAWN_INTERVAL) {
       this.itemSpawnTimer = 0;
       if (this.nonXpAlive() < ITEM_AMBIENT_TARGET) this.spawnRandomItem(0.86);
     }
@@ -1534,6 +1556,9 @@ export class GameSim implements BotWorld {
         eliminated: p.eliminated,
         topTier: p.topTier,
         bestCombo: p.bestCombo,
+        scale: round3(getTierBalance(p.tier).scale),
+        moving: p.moving,
+        ...(p.evolveT > 0 ? { evolveT: round2(p.evolveT), evolvePower: round2(p.evolvePower) } : {}),
       });
     }
     const pickups: PickupSnapshot[] = [];

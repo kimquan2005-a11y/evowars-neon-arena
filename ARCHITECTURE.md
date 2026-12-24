@@ -29,30 +29,31 @@ Browser (Host)                                  Browser (Client) / Mobile
 
 ## 3. Module chính
 ### src/shared/ (thuần TypeScript, không DOM)
-- `types.ts` — profile, settings, lobby, `Snapshot`, `PlayerSnapshot` (có `ack`, `dashActive`, `dashCd`, `slow`, `buffs`, `exp`, `maxExp`, `totalExp`, `weaponAngle`, `atk`, `sprinting`), `PickupSnapshot`, `HoleSnapshot`, `GameEvent`, `ClientInput` (kèm `sprint?` — trường tùy chọn additive để tương thích ngược).
+- `types.ts` — profile, settings, lobby, `Snapshot`, `PlayerSnapshot` (có `ack`, `dashActive`, `dashCd`, `slow`, `buffs`, `exp`, `maxExp`, `totalExp`, `weaponAngle`, `atk`, `atkProg`, `atkAngle`, `atkDir`, `sprinting`, `slashCombo`, **`scale`**, **`moving`**, **`evolveT?`**, **`evolvePower?`**), `PickupSnapshot`, `HoleSnapshot`, `GameEvent` (`slash` kèm `range`/`arc`/`combo?`; `evolve` kèm `fromTier`/`merged?`), `ClientInput` (kèm `sprint?`). Mọi trường mới đều additive, phía đọc dùng mặc định.
 - `constants.ts` — tick rate, snapshot cadence, `INTERP_DELAY_MS`, `ARENA_RADIUS = 1600`, giới hạn phòng, `PARTICLE_BUDGET`, `DURATION_OPTIONS`, sanitize helpers.
-- `evolution.ts` — 12 cấp tiến hóa: tên, mô tả, màu/đặc trưng hình ảnh.
-- `balance.ts` — chỉ số cân bằng theo cấp (HP, damage, speed, range, dash CD, radius, slash sweep, XP), combat constants, bot difficulty, XP/combo/respawn, và `EXP_CONFIG` (EXP tiêu hao cho Lướt/Tăng tốc, `maxExpForTier`, `SPRINT_SPEED_MULT`).
+- `evolution.ts` — **nguồn sự thật 12 dạng chibi**: `EvolutionDef` (index, name, title, shape, weapon, primary/secondary/gem/trail, traits) và `EvolutionProfile` (scale 1.00 → 2.20, `attackReach` 78 → 222 px, `arcDeg` 110° → 180°, `moveSpeed`, `attackCooldown`, `maxHp`, `damage`, `dashCooldown`, `cameraZoom` 1.000 → 0.820, `xpToReach`); `EVOLUTIONS`, `getEvolution(tier)`, `evolutionLabel(tier)`.
+- `balance.ts` — suy ra `TIER_TABLE`/`getTierBalance(tier)` từ `evolution.ts` (không nhân đôi số): HP, damage, speed, range, dash CD, radius = `BASE_RADIUS * scale`, slash sweep/arc, XP; combat constants, bot difficulty, XP/combo/respawn, và `EXP_CONFIG` (EXP tiêu hao cho Lướt/Tăng tốc, `maxExpForTier`, `SPRINT_SPEED_MULT`).
 - `items.ts` — 20 loại vật phẩm/buff (`PickupKind`, `BuffKind`, thời lượng, mô tả).
 - `protocol.ts` — `PROTOCOL_VERSION = 2`, union `C2HMessage` / `H2CMessage`.
 - `rng.ts` — PRNG có seed cho trang trí procedural.
 
 ### src/core/ (logic thuần, không DOM/render/ui/audio)
-- `simulation.ts` — `GameSim`: vòng lặp mô phỏng, chiến đấu (windup/active/recovery sector hitbox, knockback, hitstop), XP/combo, **EXP resource** (grant khi hit/kill/buff, tiêu cho dash/sprint, từ chối khi thiếu, lên cấp khi đầy, reset khi chết, không tụt cấp), **tách góc thân `angle` / vũ khí `weaponAngle`**, đẩy tách va chạm, respawn 3s, sudden death, pickups/buffs/items, orb, bot AI, sự kiện VFX; `buildSnapshot` ghi `ack = input.seq` đã áp dụng.
-- `RoomAuthority.ts` — quản lý phòng/lobby/phase/settings/start/tick/hello/reconnect, dùng chung cho host P2P và server; outbox `flush()`.
+- `simulation.ts` — `GameSim`: vòng lặp mô phỏng, chiến đấu (windup/active/recovery sector hitbox, knockback, hitstop), XP/combo, **EXP resource** (grant khi hit/kill/buff, tiêu cho dash/sprint, từ chối khi thiếu, lên cấp khi đầy, reset khi chết, không tụt cấp), **tách góc thân `angle` / vũ khí `weaponAngle`**, đẩy tách va chạm, respawn 3s, sudden death, pickups/buffs/items, orb, bot AI, sự kiện VFX; `triggerEvolve` gộp mọi cấp nhảy trong một lần (`fromTier`, `merged = newTier - oldTier`) và đặt `evolveT = 0.55 + merged * 0.12`, `evolvePower = clamp(merged / 3, 0.35, 1)` cho renderer; slash event mang `range`/`arc` thực của cấp; `buildSnapshot` ghi `ack = input.seq` đã áp dụng, `scale`, `moving`, `evolveT`/`evolvePower` (chỉ gửi khi `evolveT > 0`). Debug host-only: `debugGrantExp`, `debugClearBots`, `debugClearPickups`.
+- `RoomAuthority.ts` — quản lý phòng/lobby/phase/settings/start/tick/hello/reconnect, dùng chung cho host P2P và server; outbox `flush()`; debug helper `debugGrantXp`/`debugGrantExp`/`debugClearBots`/`debugClearPickups`/`debugSpawnPickup` (không bao giờ gửi qua mạng).
 - `Bot.ts` — AI bot theo máy trạng thái (DODGE/FLEE/ATTACK/SEEK/FARM/IDLE), xuất `ClientInput` như người.
 - `prediction.ts` — dự đoán cục bộ thuần: `stepLocalPrediction`, `reconcileLocalPrediction` (nhánh local-authority và remote-client replay pending inputs).
-- `Camera.ts` — follow lerp 11/s, look-ahead mượt, zoom theo tier, screen shake, `snapTo`.
+- `Camera.ts` — follow lerp 11/s, look-ahead mượt, zoom theo `getTierBalance(tier).cameraZoom` (1.0 → 0.82), screen shake, `snapTo`.
 - `collision.ts`, `Player.ts`, `Match.ts`, `GameLoop.ts`, `InputState.ts`, `simTypes.ts` — va chạm, thực thể, vòng đời trận, fixed timestep, kiểu nội bộ.
 
 ### src/render/ (Canvas 2D procedural, chỉ đọc state)
 - `MatchRenderer.ts` — nhận snapshot, nội suy remote theo tick clock, dự đoán + hiệu chỉnh vị trí local, xếp hàng event remote, camera look-ahead theo vận tốc local, gọi render modules.
-- `drawPlayer.ts` — 12 silhouette chibi procedural (giáp, cánh, sừng, hào quang, nhật thực/tinh vân), hit flash.
-- `drawWeapon.ts` — vũ khí theo cấp, slash arc 3 lớp, afterimage dash.
+- `drawPlayer.ts` — nhân vật chibi procedural 12 dạng (layer: ground aura → shadow → afterimage → thân → trang phục/phụ kiện → đầu to chibi/face → chi tiết trước → buff aura → vũ khí → outline/hit flash → VFX); hoạt ảnh thở, nhún chạy, windup/quét/recovery, squash & stretch khi dash, co/charge → bung khi tiến hóa, chớp mắt + con ngươi nhìn theo hướng ngắm, biểu cảm (vui khi ăn orb/lên cấp, giận khi chém, đau khi trúng đòn). Hàm thuần `PlayerVisual`, `drawPlayer`, `drawPlayerSilhouette`.
+- `chibiShared.ts`, `chibiHead.ts`, `chibiBody.ts` — helper vẽ đầu/thân/phụ kiện chibi (tai, sừng, cánh, đuôi, giáp, rune), cache path/gradient.
+- `drawWeapon.ts` — 12 loại vũ khí theo cấp (gậy phép, lửa hồ ly, kiếm, kiếm hiệp sĩ, song đao, katana, trượng pha lê, thánh kiếm, lưỡi hái, nanh rồng, kích phượng hoàng, vũ khí vũ trụ), slash arc 3 lớp theo `range`/`arc`, afterimage dash.
 - `itemIcons.ts` — icon 20 vật phẩm/buff.
-- `VfxSystem.ts` — pool hạt, chữ bay, sóng xung kích, sét, hố đen, phân thân, blink, phoenix, kiếm vệ tinh.
+- `VfxSystem.ts` — pool hạt, chữ bay, sóng xung kích (gộp theo `merged`, tối đa 3 vòng), sét, hố đen, phân thân, blink, phoenix, kiếm vệ tinh.
 - `Arena.ts` — nền arena prerender, rune động, biên neon, trụ năng lượng, ember.
-- `palette.ts`, `RenderUtils.ts` — bảng màu Dark Neon Fantasy, glow sprite cache.
+- `palette.ts`, `RenderUtils.ts` — bảng màu Dark Neon Fantasy, glow sprite cache, gradient cache.
 
 ### src/network/
 - `NetworkAdapter.ts` — interface transport + adapter message envelope (`AdapterMessage`).
@@ -79,9 +80,9 @@ Browser (Host)                                  Browser (Client) / Mobile
 - Mọi message có `{ v: PROTOCOL_VERSION, t, seq }`; khi đi qua adapter, message được bọc trong `WireEnvelope { t: 'relay', v, seq, payload }` (adapter tự mở envelope trước khi giao cho `RoomSession`).
 - `C2H`: `hello`, `ready`, `settings`, `start`, `toLobby`, `input`, `respawn`, `ping`, `leave`.
 - `H2C`: `welcome`, `lobby`, `snapshot`, `pong`, `error`, `notice`, `hostLeft`.
-- `Snapshot`: tick, stage, mode, timeLeft, duration, elapsed, countdown, safeRadius, suddenLeft, players[] (kèm `ack`, `dashActive`, `dashCd`, `slow`, `buffs`, `exp`, `maxExp`, `totalExp`, `weaponAngle`, `atk`, `sprinting`), pickups[], holes[], events[], results[].
-  - Trường mới của đợt EXP/FIX-4 là **additive**: phía đọc luôn dùng giá trị mặc định (`exp ?? 0`, `maxExp ?? 100`, `weaponAngle ?? angle`, `atk ?? 'idle'`) để snapshot cũ vẫn đọc được.
-- `GameEvent`: `slash`, `hit`, `dash`, `evolve`, `death`, `respawn`, `pickup`, `shock`, `lightning`, `blink`, `phoenix`.
+- `Snapshot`: tick, stage, mode, timeLeft, duration, elapsed, countdown, safeRadius, suddenLeft, players[] (kèm `ack`, `dashActive`, `dashCd`, `slow`, `buffs`, `exp`, `maxExp`, `totalExp`, `weaponAngle`, `atk`, `atkProg`, `atkAngle`, `atkDir`, `sprinting`, `slashCombo`, `scale`, `moving`, `evolveT?`, `evolvePower?`), pickups[], holes[], events[], results[].
+  - Mọi trường mới của các đợt EXP/FIX-4/chibi đều **additive**: phía đọc luôn dùng giá trị mặc định (`exp ?? 0`, `maxExp ?? 100`, `weaponAngle ?? angle`, `atk ?? 'idle'`, `scale ?? 1`, `moving ?? false`, `evolveT ?? 0`) để snapshot cũ vẫn đọc được; `evolveT`/`evolvePower` bị lược khỏi snapshot khi `evolveT <= 0` để tiết kiệm byte.
+- `GameEvent`: `slash` (`range`, `arc`, `combo?`), `hit`, `dash`, `evolve` (`fromTier`, `merged?`), `death`, `respawn`, `pickup`, `shock` (kind `evolve`/`frost`/...), `lightning`, `blink`, `phoenix`, `exp` (`kind: 'levelup'|'spend'|'deny'`).
 
 ## 5. Luồng dữ liệu trận đấu & chuyển động
 1. Host `RoomAuthority.startGame()` tạo `GameSim` từ settings + danh sách người chơi + bot.
@@ -97,6 +98,7 @@ Browser (Host)                                  Browser (Client) / Mobile
 - Tên ≤ 16 ký tự (lọc ký tự điều khiển); màu thuộc palette; settings sanitize (bot 0–7, thời gian theo `DURATION_OPTIONS`, tổng người + bot ≤ 8).
 - Giới hạn tần suất gói tin phía host/server, bỏ qua gói sai/trùng; input queue tối đa 4, mỗi tick áp dụng tối đa 1 input.
 - Snapshot làm tròn số, không gửi dữ liệu nội bộ như hitIds/AI.
+- `window.__evowars` (chỉ tồn tại phía trình duyệt local, host-only, không có trong protocol): `screen`, `mode`, `phase`, `localId`, `roomCode`, `latestSnapshot`, `fps`, `cameraZoom`, `renderPos`, `grantXp`, `grantExp`, `spawnPickup`, `clearBots`, `clearPickups`, `eventCursor`, `eventsSince(cursor)` — phục vụ smoke test/gallery (event log ghi tại `onSnapshot`, dedupe theo object snapshot, ring 600 event), không mở bề mặt cheat qua mạng (client từ xa không gọi được; server Socket.io không expose các hàm này).
 
 ## 7. Deploy
 - `npm run build` → `dist/` với `base: './'`.

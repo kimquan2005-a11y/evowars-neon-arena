@@ -180,6 +180,14 @@ export class RoomAuthority {
     return this.sim?.debugGrantExp(clientId, amount) ?? false;
   }
 
+  debugClearBots(): number {
+    return this.sim?.debugClearBots() ?? 0;
+  }
+
+  debugClearPickups(): number {
+    return this.sim?.debugClearPickups() ?? 0;
+  }
+
   debugSpawnPickup(clientId: string, kind: PickupKind, offset = 84): boolean {
     const p = this.sim?.players.get(clientId);
     if (!this.sim || !p) return false;

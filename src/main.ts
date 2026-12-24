@@ -451,14 +451,17 @@ function handleEventAudio(e: GameEvent, localId: string): void {
     case 'dash':
       audio.playDash();
       break;
-    case 'evolve':
+    case 'evolve': {
       audio.playEvolve();
       if (e.id === localId) {
         const evo = getEvolution(e.tier);
-        toasts.push(`Tiến hóa: ${evo.name} — ${evo.title} (Cấp ${e.tier + 1})!`, 'success', 2800);
-        hud.showEvolution(e.tier);
+        const merged = e.merged ?? 1;
+        const label = merged > 1 ? `Tiến hóa ×${merged}` : 'Tiến hóa';
+        toasts.push(`${label}: ${evo.name} — ${evo.title} (Cấp ${e.tier + 1})!`, 'success', 2800);
+        hud.showEvolution(e.tier, merged);
       }
       break;
+    }
     case 'death':
       audio.playDeath();
       if (e.id === localId) hud.notifyDeath(e.killerName);
@@ -609,6 +612,7 @@ function attachSession(s: RoomSession): void {
     },
     onSnapshot: (snap, recvSec) => {
       if (session !== s) return;
+      recordDebugEvents(snap);
       handleSnapshot(snap, recvSec);
     },
     onNotice: (message, kind) => {
@@ -893,7 +897,26 @@ if (inviteCode) {
 }
 requestAnimationFrame(frame);
 
-// Debug handle for automated smoke tests (read-only diagnostics, no cheat surface).
+// Debug handle for automated smoke tests / gallery captures (local host-only helpers; never sent over the wire).
+interface DebugEventRecord {
+  readonly cursor: number;
+  readonly tick: number;
+  readonly e: GameEvent;
+}
+const debugEvents: DebugEventRecord[] = [];
+const debugLoggedSnaps = new WeakSet<Snapshot>();
+let debugEventCursor = 0;
+/** Ghi lại mọi event của từng snapshot (kể cả tick bị bỏ qua giữa các lần poll) cho test tự động. */
+function recordDebugEvents(snap: Snapshot): void {
+  if (debugLoggedSnaps.has(snap)) return;
+  debugLoggedSnaps.add(snap);
+  for (let i = 0; i < snap.events.length; i++) {
+    debugEventCursor++;
+    debugEvents.push({ cursor: debugEventCursor, tick: snap.tick, e: snap.events[i]! });
+  }
+  // Ring buffer: chỉ giữ các event gần nhất để không phình bộ nhớ trong trận dài.
+  if (debugEvents.length > 600) debugEvents.splice(0, debugEvents.length - 600);
+}
 declare global {
   interface Window {
     __evowars?: {
@@ -904,10 +927,15 @@ declare global {
       readonly roomCode: () => string;
       readonly latestSnapshot: () => Snapshot | null;
       readonly fps: () => number;
+      readonly cameraZoom: () => number;
       readonly grantXp: (amount: number) => boolean;
       readonly grantExp: (amount: number) => boolean;
+      readonly clearBots: () => number;
+      readonly clearPickups: () => number;
       readonly spawnPickup: (kind: PickupKind, offset?: number) => boolean;
       readonly renderPos: () => { x: number; y: number } | null;
+      readonly eventCursor: () => number;
+      readonly eventsSince: (cursor: number) => readonly DebugEventRecord[];
     };
   }
 }
@@ -920,10 +948,15 @@ window.__evowars = {
   roomCode: () => session?.roomCode ?? '',
   latestSnapshot: () => session?.latestSnapshot ?? null,
   fps: () => fpsProbe,
+  cameraZoom: () => renderer.camera.zoom,
   grantXp: (amount: number) => session?.debugGrantXp(amount) ?? false,
   grantExp: (amount: number) => session?.debugGrantExp(amount) ?? false,
+  clearBots: () => session?.debugClearBots() ?? 0,
+  clearPickups: () => session?.debugClearPickups() ?? 0,
   spawnPickup: (kind: PickupKind, offset = 84) => session?.debugSpawnPickup(kind, offset) ?? false,
   renderPos: () => renderer.localVisualPosition,
+  eventCursor: () => debugEventCursor,
+  eventsSince: (cursor: number) => debugEvents.filter((r) => r.cursor > cursor),
 };
 // Expose the smoothed FPS for the diagnostics hook without touching the HUD path.
 const origSetFps = hud.setFps.bind(hud);

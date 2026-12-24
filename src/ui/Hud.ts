@@ -671,10 +671,11 @@ export class Hud {
 
   // ── Banner ──────────────────────────────────────────────────────────────────
   /** Big centered evolution banner for the local player (name + title + tier). */
-  showEvolution(tier: number): void {
+  showEvolution(tier: number, merged = 1): void {
     const evo = getEvolution(tier);
     const nowMs = performance.now();
-    this.setBanner(evo.name, `TIẾN HÓA · ${evo.title} · CẤP ${tier + 1}`, 'evolve', nowMs + 1900);
+    const jump = merged > 1 ? ` ×${merged}` : '';
+    this.setBanner(evo.name, `TIẾN HÓA${jump} · ${evo.title} · CẤP ${tier + 1}`, 'evolve', nowMs + (merged > 1 ? 2400 : 1900));
   }
 
   private setBanner(main: string, sub: string, kind: 'count' | 'go' | 'danger' | 'evolve', hideAt: number): void {

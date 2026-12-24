@@ -1,7 +1,7 @@
 import { FX_CAPS, PARTICLE_BUDGET } from '../shared/constants';
 import { getTierBalance } from '../shared/balance';
 import { getEvolution } from '../shared/evolution';
-import { BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, TOXIC, VIOLET, WHITE, hexToRgb, withAlpha } from './palette';
+import { BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, TOXIC, VIOLET, VOID, WHITE, hexToRgb, withAlpha } from './palette';
 import { ITEMS, RARITY_RING } from '../shared/items';
 import type { GameEvent, PickupKind } from '../shared/types';
 import { TAU, drawGlowRGB, drawGlow, easeOutCubic, clamp01 } from './RenderUtils';
@@ -227,7 +227,7 @@ export class VfxSystem {
     s.tier = tier;
     s.combo = combo;
     s.color = color; s.trail = trail; s.aura = aura;
-    s.maxLife = 0.22 + Math.min(0.06, tier * 0.005) + (range !== undefined && range > bal.range * 1.2 ? 0.05 : 0) + (combo >= 3 ? 0.05 : 0);
+    s.maxLife = 0.22 + Math.min(0.1, tier * 0.009) + (range !== undefined && range > bal.range * 1.2 ? 0.05 : 0) + (combo >= 3 ? 0.05 : 0);
     s.life = s.maxLife;
     // A few sparks flung from the leading edge.
     const n = this.budget(4 + Math.min(6, Math.floor(tier / 2)));
@@ -269,7 +269,7 @@ export class VfxSystem {
     if (tier >= 6) {
       w.r1 *= 1.15;
     }
-    this.addText(x, y - 24, heavy ? `-${dmg}!` : `-${dmg}`, heavy ? GOLD : '#ff8fae', heavy ? 26 : 21, 0.72);
+    this.addText(x, y - 24, heavy ? `-${dmg}!` : `-${dmg}`, heavy ? GOLD : MAGENTA, heavy ? 26 : 21, 0.72);
   }
 
   addDash(x: number, y: number, angle: number, tier: number, color: string, aura: string): void {
@@ -302,18 +302,27 @@ export class VfxSystem {
     this.addShock(x, y, 16, 70, color, 0.28, 3);
   }
 
-  addEvolve(x: number, y: number, tier: number, color: string, aura: string): void {
+  addEvolve(x: number, y: number, tier: number, color: string, aura: string, merged = 1): void {
     const evo = tier >= 0 ? tier : 0;
     const c = evo >= 9 ? MAGENTA : evo >= 5 ? VIOLET : CYAN;
-    // Three expanding rings.
-    for (let i = 0; i < 3; i++) {
-      this.addShock(x, y, 30 + i * 14, 230 + i * 90, i === 1 ? color : i === 2 ? WHITE : aura, 0.75 + i * 0.12, 7 - i * 1.5);
+    const bonus = clamp01((merged - 1) / 3);
+    // Expanding rings: merged multi-level jumps chain a few bigger shockwaves
+    // (ring count and radius are capped so a huge XP jump never floods the screen).
+    const rings = Math.min(FX_CAPS.shockwave, 3, 2 + Math.max(0, merged));
+    for (let i = 0; i < rings; i++) {
+      const base = 30 + i * 14;
+      const reach = (230 + i * 82) * (1 + bonus * 0.35);
+      this.addShock(x, y, base, reach, i === 1 ? color : i === 2 ? WHITE : aura, 0.75 + i * 0.12 + bonus * 0.22, 7 - Math.min(4, i) * 1.5 + bonus * 1.5);
     }
-    const n = this.budget(FX_CAPS.evolveSpark);
+    const n = this.budget(Math.min(FX_CAPS.evolveSpark, Math.round(FX_CAPS.evolveSpark * (0.7 + 0.3 * merged))));
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU + Math.random() * 0.3;
-      const sp = 90 + Math.random() * 240;
+      const sp = (90 + Math.random() * 240) * (1 + bonus * 0.4);
       this.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp * 0.8 - 60, 0.55 + Math.random() * 0.5, 2.4 + Math.random() * 3.2, i % 3 === 0 ? c : i % 3 === 1 ? aura : WHITE, P_STAR, 0.92, -40, false);
+    }
+    // Bright flash bloom at the body.
+    if (bonus > 0.01) {
+      this.addShock(x, y, 20, (180 + tier * 16) * (1 + bonus * 0.5), c, 0.5, 9);
     }
   }
 
@@ -364,7 +373,7 @@ export class VfxSystem {
       const a = Math.random() * TAU;
       const sp = 40 + Math.random() * (big ? 280 : 150);
       const rainbow = big && i % 3 === 0;
-      const pc = rainbow ? '#ff6bd6' : i % 3 === 0 ? WHITE : def && i % 3 === 1 ? def.color2 : col;
+      const pc = rainbow ? MAGENTA : i % 3 === 0 ? WHITE : def && i % 3 === 1 ? def.color2 : col;
       this.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp - 30, 0.28 + Math.random() * 0.35, 1.8 + Math.random() * 2.6, pc, P_STAR, 0.9, 0, false);
     }
     if (!isXp) {
@@ -440,9 +449,11 @@ export class VfxSystem {
         this.addDash(e.x, e.y, e.angle, e.tier, e.color, e.aura);
         break;
       case 'evolve': {
-        this.addEvolve(e.x, e.y, e.tier, e.color, e.aura);
-        this.addText(e.x, e.y - getTierBalance(e.tier).radius - 44, `Tiến hóa · ${e.name}!`, e.aura, 24, 1.35);
-        shake(0.18);
+        const merged = e.merged ?? 1;
+        // Rings + particles only: the form name/title is announced by the HUD
+        // banner, so a world-space label here would overlap the banner text.
+        this.addEvolve(e.x, e.y, e.tier, e.color, e.aura, merged);
+        shake(0.18 + Math.min(0.22, merged * 0.05));
         break;
       }
       case 'death':
@@ -519,10 +530,10 @@ export class VfxSystem {
       }
       case 'phoenix': {
         this.addShock(e.x, e.y, 20, 260, GOLD, 0.8, 9);
-        this.addShock(e.x, e.y, 10, 170, '#ff7a3c', 0.6, 6);
+        this.addShock(e.x, e.y, 10, 170, EMBER, 0.6, 6);
         this.addShock(e.x, e.y, 6, 110, WHITE, 0.45, 4);
         this.addBurst(e.x, e.y, GOLD, 34, 380, 'ember');
-        this.addBurst(e.x, e.y, '#ff5a36', 20, 280, 'star');
+        this.addBurst(e.x, e.y, BLOOD, 20, 280, 'star');
         this.addText(e.x, e.y - 60, 'PHƯỢNG HOÀNG HỒI SINH!', GOLD, 22, 1.3);
         shake(0.32);
         break;
@@ -673,7 +684,7 @@ export class VfxSystem {
       const start = s.angle - s.dir * s.half;
       const end = start + s.dir * s.sweep * reveal;
       const radius = s.range * (0.86 + 0.14 * reveal);
-      const big = s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1;
+      const big = (s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1) * (0.8 + s.tier * 0.05);
       const a0 = s.dir === 1 ? start : end;
       const a1 = s.dir === 1 ? end : start;
       const ccw = s.dir !== 1;
@@ -766,7 +777,7 @@ export class VfxSystem {
       ctx.scale(pop, pop);
       ctx.font = `800 ${t.size}px ${FONT}`;
       ctx.lineWidth = 4;
-      ctx.strokeStyle = `rgba(5,4,13,${0.8 * alpha})`;
+      ctx.strokeStyle = withAlpha(VOID, 0.8 * alpha);
       ctx.strokeText(t.text, 0, 0);
       ctx.fillStyle = withAlpha(t.color, alpha);
       ctx.fillText(t.text, 0, 0);

@@ -107,6 +107,11 @@ export interface SimPlayer {
   dashDirY: number;
   invulnTimer: number;
   hitFlash: number;
+  /** Evolve pop animation timer (seconds remaining) + 0..1 power. */
+  evolveT: number;
+  evolvePower: number;
+  /** True while moving/dashing this tick (drives run animation in snapshots). */
+  moving: boolean;
 
   /** Active timed buffs → remaining seconds. */
   buffs: Partial<Record<BuffKind, number>>;

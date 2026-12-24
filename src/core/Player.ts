@@ -49,7 +49,7 @@ export function createSimPlayer(
     attackCombo: 0, slashStreak: 0, lastSlashAt: -999, slashCombo: 0,
     hitIds: new Set<string>(),
     dashTime: 0, dashTimer: 0, dashDirX: 1, dashDirY: 0,
-    invulnTimer: 0, hitFlash: 0,
+    invulnTimer: 0, hitFlash: 0, evolveT: 0, evolvePower: 0, moving: false,
     buffs: {}, slow: 0,
     bladeAngle: 0, bladeCount: 0, bladeHits: new Map<string, number>(),
     cloneAttackTimer: 0, fireTickTimer: 0,
@@ -190,6 +190,9 @@ export function resetForRespawn(p: SimPlayer, x: number, y: number, invuln: numb
   p.dashTimer = 0;
   p.invulnTimer = invuln;
   p.hitFlash = 0;
+  p.evolveT = 0;
+  p.evolvePower = 0;
+  p.moving = false;
   clearCombatEffects(p);
   p.lastDamagedAt = -999;
   p.angle = Math.atan2(-y, -x);

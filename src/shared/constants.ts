@@ -110,8 +110,8 @@ export const DIFFICULTY_LABELS: Record<BotDifficulty, string> = {
 };
 
 export const BOT_NAMES: ReadonlyArray<string> = [
-  'Wisp Bot', 'Shade Bot', 'Blade Bot', 'Dusk Bot', 'Rune Bot', 'Void Bot', 'Storm Bot', 'Dragon Bot',
-  'Abyss Bot', 'Astral Bot', 'Eclipse Bot', 'Cosmic Bot', 'Hắc Lang', 'Xích Diệm', 'Băng Vũ', 'Lôi Đình',
+  'Imp Bot', 'Cat Bot', 'Bunny Bot', 'Knight Bot', 'Assassin Bot', 'Samurai Bot', 'Sage Bot', 'Holy Bot',
+  'Reaper Bot', 'Dragon Bot', 'Phoenix Bot', 'God Bot', 'Hắc Lang', 'Xích Diệm', 'Băng Vũ', 'Lôi Đình',
   'Ám Nguyệt', 'Huyết Ảnh', 'Thiết Sơn', 'Cuồng Phong', 'U Linh', 'Hỏa Kỳ Lân', 'Tinh Vân', 'Dạ Xoa',
   'Bạch Hổ', 'Huyền Vũ', 'Chu Tước', 'Thanh Long', 'Ma Đồng', 'Tử Điện', 'Hư Không', 'Ngọc Diện',
   'Cô Hồn', 'Sát Thần', 'Thần Cơ', 'Lãng Tử', 'Hồ Yêu', 'Kim Cang', 'La Sát', 'Nghịch Thiên',

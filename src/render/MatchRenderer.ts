@@ -80,6 +80,7 @@ function makeVisual(): PlayerVisual {
     x: 0, y: 0, angle: 0, weaponAngle: 0, tier: 0, color: CYAN, aura: CYAN,
     atk: 'idle', atkProg: 0, atkAngle: 0, atkDir: 1,
     dashActive: false, invuln: false, hit: false, buffs: {}, slow: 0, alive: false, moving: false,
+    scale: 1, evolveT: 0, evolveDur: 0, evolvePower: 0, cheerT: 0,
   };
 }
 
@@ -341,6 +342,25 @@ export class MatchRenderer {
   // ── Events, prediction & reconciliation ─────────────────────────────────────
   private dispatchEvent(e: GameEvent): void {
     this.vfx.handleEvent(e, this.shakeSink);
+    if (e.e === 'evolve') {
+      const merged = e.merged ?? 1;
+      this.camera.punchZoom(0.085 + Math.min(3, merged) * 0.022);
+      this.cheerVisual(e.id, 0.85);
+    } else if (e.e === 'pickup') {
+      this.cheerVisual(e.by, 0.45);
+    } else if (e.e === 'exp' && e.kind === 'levelup') {
+      this.cheerVisual(e.id, 0.85);
+    }
+  }
+
+  /** Trigger the happy "cheer" reaction on a rendered fighter (local cosmetic only). */
+  private cheerVisual(id: string, t: number): void {
+    for (let i = 0; i < this.visCount; i++) {
+      if (this.metaPool[i]!.id !== id) continue;
+      const v = this.visPool[i]!;
+      if (t > v.cheerT!) v.cheerT = t;
+      return;
+    }
   }
 
   private flushQueuedEvents(): void {
@@ -509,6 +529,9 @@ export class MatchRenderer {
       v.invuln = src.invuln;
       v.hit = src.hit;
       v.dashActive = src.dashActive;
+      v.scale = src.scale ?? getTierBalance(src.tier).scale;
+      v.evolveT = src.evolveT ?? 0;
+      v.evolvePower = src.evolvePower ?? 0;
 
       if (isLocal) {
         // Local fighter: rendered from the client-side prediction (instant input,
@@ -597,6 +620,12 @@ export class MatchRenderer {
     const pair = this.samplePair();
     if (pair) {
       this.buildVisuals(pair);
+      if (dt > 0) {
+        for (let i = 0; i < this.visCount; i++) {
+          const v = this.visPool[i]!;
+          if ((v.cheerT ?? 0) > 0) v.cheerT = Math.max(0, (v.cheerT ?? 0) - dt);
+        }
+      }
       const next = pair.b.snap;
       // Camera target: predicted local fighter (even while dead).
       let tx = this.camera.x;
@@ -771,7 +800,7 @@ export class MatchRenderer {
     if ((b.fireAura ?? 0) > 0) {
       const r = FIRE_AURA_RADIUS + v.tier * 3;
       const pulse = 0.5 + 0.5 * Math.sin(time * 9);
-      ctx.strokeStyle = withAlpha('#ff6a2c', 0.5 + pulse * 0.25);
+      ctx.strokeStyle = withAlpha(EMBER, 0.5 + pulse * 0.25);
       ctx.lineWidth = 7;
       ctx.beginPath();
       ctx.arc(v.x, v.y, r * 0.96 + pulse * 5, 0, TAU);
@@ -785,7 +814,7 @@ export class MatchRenderer {
         const a = time * 1.8 + (i * TAU) / 7;
         const fx = v.x + Math.cos(a) * r * 0.94;
         const fy = v.y + Math.sin(a) * r * 0.94;
-        drawGlow(ctx, fx, fy - 6 - pulse * 6, 20 + pulse * 8, i % 2 ? '#ff6a2c' : GOLD, 0.7);
+        drawGlow(ctx, fx, fy - 6 - pulse * 6, 20 + pulse * 8, i % 2 ? EMBER : GOLD, 0.7);
       }
     }
     if ((b.orbitingBlades ?? 0) > 0) {
@@ -873,12 +902,12 @@ export class MatchRenderer {
       }
     }
     const frac = clamp(hp / maxHp, 0, 1);
-    const y = v.y - (bal.radius + 26 * invZoom);
+    const y = v.y - (bal.radius * 1.72 + 16 * invZoom);
     const barW = 58 * invZoom;
     const barH = 6 * invZoom;
     ctx.save();
     // HP bar backing.
-    ctx.fillStyle = 'rgba(5,4,13,0.78)';
+    ctx.fillStyle = withAlpha(VOID, 0.78);
     ctx.fillRect(v.x - barW / 2 - invZoom, y - invZoom, barW + 2 * invZoom, barH + 2 * invZoom);
     const hpColor = frac > 0.55 ? TOXIC : frac > 0.28 ? EMBER : BLOOD;
     ctx.fillStyle = m.local ? m.color : hpColor;
@@ -891,7 +920,7 @@ export class MatchRenderer {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     ctx.lineWidth = 4 * invZoom;
-    ctx.strokeStyle = 'rgba(5,4,13,0.9)';
+    ctx.strokeStyle = withAlpha(VOID, 0.9);
     ctx.strokeText(m.name, v.x, y - 5 * invZoom);
     ctx.fillStyle = m.local ? TEXT : withAlpha(WHITE, 0.9);
     ctx.fillText(m.name, v.x, y - 5 * invZoom);

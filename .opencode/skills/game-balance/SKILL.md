@@ -11,35 +11,37 @@ Mọi con số dưới đây là **nguồn sự thật duy nhất**; khi code ph
 
 Cột `xpToReach` là **tổng XP tích luỹ** cần để đạt cấp đó (cấp 1 bắt đầu với 0 XP). `xpToNext = xpToReach[tier+1] - xpToReach[tier]`.
 
-| Cấp | Tên | HP tối đa | Damage / hit | Speed (px/s) | Range (px) | Dash CD (s) | XP để đạt cấp | Bán kính (px) | XP lên cấp kế |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | Wisp | 100 | 12 | 240 | 78 | 1.60 | 0 | 22 | 60 |
-| 2 | Specter | 125 | 16 | 242 | 82 | 1.55 | 60 | 24 | 90 |
-| 3 | Blade Wraith | 155 | 21 | 244 | 86 | 1.50 | 150 | 26 | 130 |
-| 4 | Dusk Stalker | 190 | 27 | 246 | 90 | 1.45 | 280 | 28 | 180 |
-| 5 | Rune Reaper | 230 | 34 | 248 | 95 | 1.40 | 460 | 31 | 240 |
-| 6 | Void Knight | 280 | 43 | 250 | 100 | 1.35 | 700 | 34 | 320 |
-| 7 | Storm Herald | 340 | 54 | 252 | 106 | 1.30 | 1020 | 37 | 420 |
-| 8 | Dragon Shade | 410 | 67 | 254 | 112 | 1.25 | 1440 | 41 | 550 |
-| 9 | Abyss Lord | 495 | 82 | 256 | 119 | 1.20 | 1990 | 45 | 700 |
-| 10 | Astral Titan | 595 | 100 | 258 | 126 | 1.15 | 2690 | 50 | 900 |
-| 11 | Eclipse Sovereign | 715 | 122 | 260 | 134 | 1.10 | 3590 | 55 | 1150 |
-| 12 | Cosmic Devourer | 860 | 148 | 262 | 142 | 1.05 | 4740 | 61 | — (tối đa) |
+| Cấp | Tên | HP tối đa | Damage / hit | Speed (px/s) | Range (px) | Dash CD (s) | XP để đạt cấp | Bán kính (px) | XP lên cấp kế | Scale | Cung quét | Cooldown chém (s) | Camera zoom |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Imp | 100 | 12 | 240 | 78 | 1.60 | 0 | 22 | 60 | 1.00 | 110° | 0.440 | 1.000 |
+| 2 | Cat Spirit | 125 | 16 | 242 | 86 | 1.55 | 60 | 24 | 90 | 1.08 | 114° | 0.432 | 0.986 |
+| 3 | Bunny Warrior | 155 | 21 | 244 | 95 | 1.50 | 150 | 26 | 130 | 1.17 | 118° | 0.424 | 0.972 |
+| 4 | Chibi Knight | 190 | 27 | 246 | 104 | 1.45 | 280 | 28 | 180 | 1.28 | 124° | 0.416 | 0.957 |
+| 5 | Shadow Assassin | 230 | 34 | 248 | 114 | 1.40 | 460 | 31 | 240 | 1.40 | 130° | 0.408 | 0.942 |
+| 6 | Chibi Samurai | 280 | 43 | 250 | 125 | 1.35 | 700 | 33 | 320 | 1.52 | 136° | 0.400 | 0.927 |
+| 7 | Cloud Sage | 340 | 54 | 252 | 137 | 1.30 | 1020 | 36 | 420 | 1.64 | 142° | 0.392 | 0.911 |
+| 8 | Holy Knight | 410 | 67 | 254 | 150 | 1.25 | 1440 | 39 | 550 | 1.75 | 148° | 0.384 | 0.894 |
+| 9 | Chibi Reaper | 495 | 82 | 256 | 165 | 1.20 | 1990 | 41 | 700 | 1.86 | 155° | 0.376 | 0.877 |
+| 10 | Baby Dragon | 595 | 100 | 258 | 182 | 1.15 | 2690 | 43 | 900 | 1.96 | 162° | 0.368 | 0.860 |
+| 11 | Phoenix Angel | 715 | 122 | 260 | 200 | 1.10 | 3590 | 46 | 1150 | 2.08 | 170° | 0.360 | 0.840 |
+| 12 | Neon God | 860 | 148 | 262 | 222 | 1.05 | 4740 | 48 | — (tối đa) | 2.20 | 180° | 0.350 | 0.820 |
+
+Nguồn: `src/shared/evolution.ts` (`EVOLUTIONS` — profile chuẩn); `src/shared/balance.ts` suy ra `TIER_TABLE`/`TierBalance` từ profile (không nhân đôi số). Bán kính = `BASE_RADIUS * scale` (`BASE_RADIUS = 22`). Camera zoom là hệ số tương đối nhân với `baseZoom` của viewport (`zoom = baseZoom * cameraZoom`, có `punchZoom` khi tiến hóa).
 
 Ghi chú thiết kế:
 
-- HP tăng ~25–28%/cấp; damage tăng ~28–31%/cấp (nhân bản tăng tốc nhẹ để cấp cao "đáng sợ" hơn); speed chỉ tăng nhẹ (+2 px/s mỗi cấp, tổng +9%) để không phá vỡ cảm giác đấu trường; range tăng ~5–8%/cấp; dash CD giảm dần 1.60 → 1.05s.
+- HP tăng ~24–28%/cấp; damage tăng ~28–31%/cấp (nhân bản tăng tốc nhẹ để cấp cao "đáng sợ" hơn); speed chỉ tăng nhẹ (+2 px/s mỗi cấp, tổng +9%); range tăng 78 → 222 px (~5–9%/cấp); cung quét 110° → 180°; dash CD giảm dần 1.60 → 1.05s; cooldown chém giảm nhẹ 0.44 → 0.35s; scale 1.00 → 2.20; camera zoom 1.000 → 0.820 (nhìn rộng hơn khi cấp cao).
 - Tổng XP lên cấp 12 là **4740**. Một kill thường ở cấp trung (~cấp 5–6) cho khoảng 120–150 XP → khoảng 30–40 kill để max cấp trong trận dài; sudden death nhân đôi XP để trận kết thúc có cao trào.
-- Khi lên cấp: HP hiện tại tăng thêm đúng phần chênh `maxHp[tier] - maxHp[tier-1]` (không hồi đầy), giữ nguyên tỉ lệ % nếu muốn; hiệu ứng + âm thanh ở lớp khác.
+- Khi lên cấp: HP hiện tại tăng thêm đúng phần chênh `maxHp[tier] - maxHp[tier-1]` (không hồi đầy), giữ nguyên tỉ lệ % nếu muốn; hiệu ứng + âm thanh ở lớp khác. Nhảy nhiều cấp trong một lần nhận XP được **gộp thành một event `evolve`** (`fromTier`, `merged`) và đi thẳng tới cấp cao nhất.
 - Khi chết: respawn sau **3.0s** với HP đầy ở cấp hiện tại nhưng **mất 25% XP tích luỹ** (không tụt cấp nếu XP còn ≥ xpToReach[cấp hiện tại]; nếu tụt xuống dưới ngưỡng thì cấp = cấp tương ứng mức XP mới).
 
 ## 2. Công thức chiến đấu & chỉ số phụ
 
 | Thành phần | Giá trị | Ghi chú |
 | --- | --- | --- |
-| Tốc độ chém (attack cooldown) | `0.42s` cố định (có thể giảm còn `0.36s` từ cấp 7) | Đòn chém là tức thời theo cung |
-| Góc quét slash | `110°` (cấp 1–3) → `130°` (4–6) → `150°` (7–9) → `170°` (10–12) | Cung chém quanh hướng ngắm |
-| Thời lượng hiệu ứng slash | `0.20s` (chỉ hình ảnh) | Hit check tại thời điểm bắt đầu chém |
+| Tốc độ chém (attack cooldown) | `0.44s` → `0.35s` theo cấp (bảng §1) | Một chu kỳ windup → active → recovery |
+| Góc quét slash | `110°` (cấp 1) → `180°` (cấp 12), tăng dần theo bảng §1 | Cung chém quanh hướng ngắm (`weaponAngle`) |
+| Thời lượng hiệu ứng slash | `0.20–0.26s` (chỉ hình ảnh) | Hit check tại thời điểm bắt đầu chém; event `slash` mang `range`/`arc` thực |
 | Dash | Quãng `180px`, thời gian `0.16s`, bất tử `0.08s` đầu | Không xuyên đấu trường; không dash khi đang chết/choáng |
 | Knockback khi trúng đòn | `60px` theo hướng đòn đánh, giảm dần 0.15s | Không đẩy ra ngoài biên |
 | Combo | Kill trong vòng `4.0s` kể từ kill trước | Mỗi kill: combo +1; hết 4s không kill → reset 0 |
@@ -110,7 +112,7 @@ Bot là **người chơi ảo** đi qua cùng đường `InputFrame` (move, aim,
 - Di chuyển có vector tránh chướng ngại/biên (nếu gần biên < 160px thì thêm lực hướng vào tâm); nếu vị trí gần như không đổi trong 1.2s → chọn hướng ngẫu nhiên khác trong 0.8s.
 - Quyết định trạng thái theo nhịp `0.2s` (không đổi mỗi frame); bộ đếm `reactionDelay` trước khi tấn công mục tiêu mới. Vòng quét orb/đối thủ có thể cache.
 - Không cấp phát object mới mỗi tick (dùng lại struct trạng thái bot).
-- Màu bot lấy theo tier + chỉ số `skinSlot` để phân biệt với người chơi; tên bot kiểu "Wisp Bot", "Shade Bot"...
+- Màu bot lấy theo tier + chỉ số `skinSlot` để phân biệt với người chơi; tên bot kiểu "Imp Bot", "Bunny Bot"...
 
 ### 4.4. Số lượng & độ khó bot
 
@@ -122,21 +124,23 @@ Bot là **người chơi ảo** đi qua cùng đường `InputFrame` (move, aim,
 ## 5. Cấu trúc dữ liệu gợi ý
 
 ```ts
-// src/shared/balance.ts
-export interface TierStats {
-  tier: 1 | 2 | 3 /* ... */ | 12
-  name: string
-  maxHp: number
-  damage: number
-  speed: number      // px/s
-  range: number      // px
-  dashCooldown: number // s
-  xpToReach: number  // tổng XP tích luỹ
-  radius: number     // px
-  slashSweepDeg: number
-  attackCooldown: number // s
+// src/shared/evolution.ts — nguồn sự thật của 12 dạng chibi + profile theo cấp
+export interface EvolutionProfile {
+  scale: number; attackReach: number; arcDeg: number; moveSpeed: number;
+  attackCooldown: number; maxHp: number; damage: number; dashCooldown: number;
+  cameraZoom: number; xpToReach: number;
 }
-export const TIERS: readonly TierStats[] = [ /* 12 dòng theo bảng §1 */ ]
+export const EVOLUTIONS: ReadonlyArray<EvolutionTier> // 12 dòng theo bảng §1 (kèm name/shape/weapon/màu/traits)
+
+// src/shared/balance.ts — suy ra từ EVOLUTIONS (không nhân đôi số)
+export interface TierBalance {
+  tier: number; // 0-based: 0 = cấp 1 ... 11 = cấp 12
+  name: string; maxHp: number; damage: number; speed: number; range: number;
+  dashCooldown: number; xpToReach: number; radius: number;
+  scale: number; slashSweepDeg: number; attackCooldown: number; cameraZoom: number;
+}
+export const TIER_TABLE: readonly TierBalance[]
+export function getTierBalance(tier: number): TierBalance
 
 export const COMBAT = {
   dashDistance: 180, dashDuration: 0.16, dashInvuln: 0.08,
@@ -148,7 +152,7 @@ export const COMBAT = {
 } as const
 ```
 
-- `resolveTierFromXp(xp)` là hàm thuần, trả về `TierStats`; `xpForKill(victimTier, combo, suddenDeath)`; `comboMultiplier(combo)`.
+- `resolveTierFromXp(xp)` (hoặc `getTierBalance`) là hàm thuần trả về profile cấp tương ứng; `xpForKill(victimTier, combo, suddenDeath)`; `comboMultiplier(combo)`.
 - Tất cả hàm cân bằng nằm trong `src/shared/` hoặc `src/core/`, thuần, không DOM → dễ test.
 
 ## 6. Quy tắc tinh chỉnh & kiểm thử
@@ -158,8 +162,9 @@ export const COMBAT = {
 - Mô phỏng thử không cần UI: có thể viết test/script Node chạy `World` + bot trong 180s mô phỏng để xem phân bố cấp/kill (không bắt buộc ở giai đoạn đầu, khuyến khích ở bước 3/7).
 - Playwright MCP: chơi solo với bot, chụp HUD để xác nhận HP/XP/Kill/Combo/Leaderboard cập nhật đúng; thử chết → respawn sau 3s, XP giảm 25%; thử để hết giờ để thấy sudden death (có thể thêm tham số debug rút ngắn thời gian trận, chỉ trong dev).
 - Checklist:
-  - [ ] `balance.ts` khớp bảng 12 cấp; `typecheck` pass.
-  - [ ] Lên cấp đúng ngưỡng XP, HP tăng đúng phần chênh, hiển thị HUD khớp.
+  - [ ] `balance.ts`/`TIER_TABLE` khớp bảng 12 cấp và `evolution.ts`; `typecheck` pass.
+  - [ ] Lên cấp đúng ngưỡng XP, HP tăng đúng phần chênh, hiển thị HUD khớp; nhảy nhiều cấp → 1 event `evolve` (`fromTier`, `merged`) tới cấp cao nhất.
+  - [ ] Scale/HP/range/arc/attack speed/dash CD/camera zoom đổi đúng theo bảng khi lên cấp (smoke `evolve`).
   - [ ] Kill XP + combo + sudden death ×2 tính đúng; respawn 3s + mất 25% XP đúng.
   - [ ] Bot không kẹt biên, không đứng yên vô hạn, không teleport; biết farm → săn → đánh → né → bỏ chạy.
   - [ ] Trận đi đủ vòng đời LOBBY → COUNTDOWN → PLAYING → SUDDEN_DEATH → RESULTS → LOBBY.

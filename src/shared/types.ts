@@ -168,6 +168,14 @@ export interface PlayerSnapshot {
   topTier: number;
   /** Highest kill streak reached during this match. */
   bestCombo: number;
+  /** Visual body scale of the current evolution tier (1.0 → 2.2). */
+  scale?: number;
+  /** True while the player is actively moving / dashing (drives run animation). */
+  moving?: boolean;
+  /** Remaining seconds of the evolve pop animation (omitted when 0). */
+  evolveT?: number;
+  /** 0..1 power of the evolve pop (higher for merged multi-level jumps). */
+  evolvePower?: number;
 }
 
 export type ShockKind =
@@ -195,7 +203,13 @@ export type GameEvent =
     target: string; color: string; tier: number; heal?: number;
   }
   | { e: 'dash'; id: string; x: number; y: number; angle: number; tier: number; color: string; aura: string }
-  | { e: 'evolve'; id: string; x: number; y: number; tier: number; name: string; color: string; aura: string }
+  | {
+    e: 'evolve'; id: string; x: number; y: number; tier: number; name: string; color: string; aura: string;
+    /** Tier before this evolution (multi-level XP jumps are merged into one event). */
+    fromTier?: number;
+    /** Number of tiers gained at once (omitted when 1). */
+    merged?: number;
+  }
   | { e: 'death'; id: string; x: number; y: number; tier: number; color: string; aura: string; killerId: string; killerName: string }
   | { e: 'respawn'; id: string; x: number; y: number; tier: number; color: string; aura: string }
   | { e: 'pickup'; x: number; y: number; kind: PickupKind; by: string; color: string; v?: number }

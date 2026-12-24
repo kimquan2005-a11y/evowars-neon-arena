@@ -1,4 +1,5 @@
 import { ARENA_RADIUS, clamp, lerp } from '../shared/constants';
+import { getTierBalance } from '../shared/balance';
 
 /**
  * Top-down follow camera with smooth lerp, tier-based zoom-out and trauma shake.
@@ -14,6 +15,7 @@ export class Camera {
   shakeY = 0;
   private baseZoom = 1;
   private zoomFactor = 1;
+  private zoomPunch = 0;
   private shakeTrauma = 0;
   private shakeSeed = 0;
   private lookCurX = 0;
@@ -27,9 +29,14 @@ export class Camera {
     this.zoom = this.baseZoom * this.zoomFactor;
   }
 
-  /** Tier-based zoom-out: each evolution widens the view noticeably. */
+  /** Tier-based zoom-out from the evolution profile (smoothly lerped in follow). */
   static zoomFactorFor(tier: number): number {
-    return 1 - clamp(tier, 0, 11) * 0.028;
+    return getTierBalance(tier).cameraZoom;
+  }
+
+  /** Brief evolve zoom-out punch; decays smoothly back to the tier zoom. */
+  punchZoom(amount: number): void {
+    this.zoomPunch = Math.max(this.zoomPunch, amount);
   }
 
   snapTo(x: number, y: number, tier = 0): void {
@@ -38,6 +45,7 @@ export class Camera {
     this.lookCurX = 0;
     this.lookCurY = 0;
     this.zoomFactor = Camera.zoomFactorFor(tier);
+    this.zoomPunch = 0;
     this.zoom = this.baseZoom * this.zoomFactor;
     this.clampToArena();
   }
@@ -45,9 +53,10 @@ export class Camera {
   /** Follow a target. `lookX/lookY` nudge the view toward aim/motion (smoothed). */
   follow(tx: number, ty: number, tier: number, dt: number, lookX = 0, lookY = 0): void {
     const targetZoomFactor = Camera.zoomFactorFor(tier);
-    this.zoomFactor = lerp(this.zoomFactor, targetZoomFactor, 1 - Math.exp(-3 * dt));
-    const targetZoom = this.baseZoom * this.zoomFactor;
-    this.zoom = lerp(this.zoom, targetZoom, 1 - Math.exp(-6 * dt));
+    this.zoomFactor = lerp(this.zoomFactor, targetZoomFactor, 1 - Math.exp(-2.8 * dt));
+    this.zoomPunch = lerp(this.zoomPunch, 0, 1 - Math.exp(-4.2 * dt));
+    const targetZoom = this.baseZoom * Math.max(0.55, this.zoomFactor - this.zoomPunch);
+    this.zoom = lerp(this.zoom, targetZoom, 1 - Math.exp(-5.5 * dt));
 
     // Smooth the look-ahead separately so aim swings never jerk the camera.
     const lk = 1 - Math.exp(-4.5 * dt);

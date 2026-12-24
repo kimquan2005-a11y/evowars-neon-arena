@@ -52,7 +52,7 @@ Hành vi:
 
 Bố cục (tọa độ theo viewport, dùng CSS `position: fixed` + `env(safe-area-inset-*)`):
 
-- **Góc trên-trái**: cụm nhân vật — thanh HP (đỏ → neon theo %), thanh XP (cyan → violet, có vạch mốc cấp kế), tên + cấp + tên gọi tiến hóa (VD "Cấp 5 · Rune Reaper").
+- **Góc trên-trái**: cụm nhân vật — thanh HP (đỏ → neon theo %), thanh XP (cyan → violet, có vạch mốc cấp kế), tên + cấp + tên gọi tiến hóa (VD "Cấp 5 · Shadow Assassin — Sát Thủ Bóng Đêm").
 - **Góc trên-giữa**: Kill + Combo (combo hiện to, đổi màu/pulse khi ≥ 3, đếm ngược mờ dần trong 4s).
 - **Góc trên-phải**: Leaderboard thu gọn (top 3 + highlight bản thân; bấm để mở rộng top 8), không che nút menu/pause.
 - **Góc dưới-phải**: nút chém + dash (chỉ trên touch).
