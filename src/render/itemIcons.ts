@@ -1,7 +1,7 @@
 import { ITEMS, RARITY_RING } from '../shared/items';
 import type { PickupKind } from '../shared/types';
-import { WHITE, withAlpha } from './palette';
-import { TAU, drawGlow } from './RenderUtils';
+import { CYAN, GOLD, INK, WHITE, lighten, withAlpha } from './palette';
+import { TAU, cachedRadialGradient, drawGlow } from './RenderUtils';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -24,33 +24,10 @@ export function drawItemIcon(ctx: Ctx, kind: PickupKind, x: number, y: number, s
   const col = ITEMS[kind].color;
   const col2 = ITEMS[kind].color2;
   switch (kind) {
-    case 'xp': {
-      ctx.fillStyle = WHITE;
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.34, 0, TAU);
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(col, 0.95);
-      ctx.lineWidth = s * 0.16;
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.62 + Math.sin(time * 4) * s * 0.06, 0, TAU);
-      ctx.stroke();
+    case 'xp':
+    case 'xpBig':
+      // XP gems are drawn directly in drawPickupSprite (inked orb + bright core).
       break;
-    }
-    case 'xpBig': {
-      for (let i = 0; i < 5; i++) {
-        const a = time * 1.6 + (i * TAU) / 5;
-        const rr = s * 0.42;
-        ctx.fillStyle = `hsl(${(time * 120 + i * 72) % 360}, 95%, 68%)`;
-        ctx.beginPath();
-        ctx.arc(Math.cos(a) * rr, Math.sin(a) * rr, s * 0.3, 0, TAU);
-        ctx.fill();
-      }
-      ctx.fillStyle = WHITE;
-      ctx.beginPath();
-      ctx.arc(0, 0, s * 0.32, 0, TAU);
-      ctx.fill();
-      break;
-    }
     case 'heal': {
       ctx.fillStyle = withAlpha(col, 0.95);
       ctx.beginPath();
@@ -331,42 +308,109 @@ export function drawItemIcon(ctx: Ctx, kind: PickupKind, x: number, y: number, s
   ctx.restore();
 }
 
-/** Full pickup sprite: shadow, rarity glow ring, bob + icon. */
+/** Full pickup sprite: ink-framed icon, rotating rarity halo, bob + glow (XP gems drawn directly). */
 export function drawPickupSprite(ctx: Ctx, kind: PickupKind, x: number, y: number, time: number, id: number, v: number): void {
   const def = ITEMS[kind];
   const bob = Math.sin(time * 3.2 + id * 1.7) * 3.2;
-  const isXp = kind === 'xp';
   const isBig = kind === 'xpBig';
   const ring = RARITY_RING[def.rarity];
-  const s = isXp ? 8 + (v >= 12 ? 1.5 : 0) : isBig ? 17 : 12.5;
-  // Ground shadow.
-  ctx.fillStyle = 'rgba(0,0,0,0.34)';
+  const pulse = 0.5 + 0.5 * Math.sin(time * 4 + id);
+
+  if (kind === 'xp' || isBig) {
+    // ?? XP orb: emerald / cyan (gold when big) with bold ink outline + bright core ??
+    const xpCol = isBig ? GOLD : v >= 12 ? CYAN : def.color;
+    const R = isBig ? 19 : 11 + (v >= 12 ? 2.5 : 0) + pulse * 0.8;
+    ctx.save();
+    ctx.fillStyle = withAlpha(INK, 0.55);
+    ctx.beginPath();
+    ctx.ellipse(x, y + bob + R * 0.95, R * 1.05, R * 0.42, 0, 0, TAU);
+    ctx.fill();
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawGlow(ctx, x, y + bob, R * (isBig ? 3.4 : 2.9) + pulse * 5, xpCol, isBig ? 0.85 : 0.68);
+    ctx.restore();
+    ctx.translate(x, y + bob);
+    // Ink rim.
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(0, 0, R + 3.2, 0, TAU);
+    ctx.fill();
+    // Faceted gem body.
+    const g = cachedRadialGradient(ctx, 'xp-gem', -R * 0.32, -R * 0.38, R * 0.08, 0, 0, R, [
+      [0, WHITE],
+      [0.34, lighten(xpCol, 0.42)],
+      [0.8, xpCol],
+      [1, '#0f5b3a'],
+    ]);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, R, 0, TAU);
+    ctx.fill();
+    // Inner bright core.
+    ctx.fillStyle = withAlpha(WHITE, 0.85);
+    ctx.beginPath();
+    ctx.ellipse(-R * 0.26, -R * 0.32, R * 0.34, R * 0.2, -0.6, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(R * 0.1, R * 0.12, R * 0.2, 0, TAU);
+    ctx.fill();
+    // Rotating 4-point sparkle.
+    const sp = R * (isBig ? 1.65 : 1.45);
+    ctx.save();
+    ctx.rotate(time * 1.4 + id);
+    ctx.fillStyle = withAlpha(WHITE, 0.9);
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      const rr = i % 2 === 0 ? sp : sp * 0.28;
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+
+  // ?? Special item: inked dark disc frame + rotating rarity halo + icon ??
+  const s = isBig ? 17 : 12.5;
+  ctx.save();
+  ctx.fillStyle = withAlpha(INK, 0.5);
   ctx.beginPath();
-  ctx.ellipse(x, y + 9, s * 0.85, s * 0.36, 0, 0, TAU);
+  ctx.ellipse(x, y + 10, s * 1.2, s * 0.46, 0, 0, TAU);
   ctx.fill();
+  ctx.translate(x, y + bob);
+  // Ink frame.
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.arc(0, 0, s * 1.52, 0, TAU);
+  ctx.fill();
+  ctx.fillStyle = withAlpha(def.color, 0.24);
+  ctx.beginPath();
+  ctx.arc(0, 0, s * 1.52 - 3, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = withAlpha(def.color, 0.95);
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, s * 1.52 - 3, 0, TAU);
+  ctx.stroke();
+  // Rotating rarity halo.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const pulse = 0.5 + 0.5 * Math.sin(time * 4 + id);
-  drawGlow(ctx, x, y + bob, isBig ? 46 : isXp ? 22 + pulse * 3 : 34, isBig ? '#ff8be0' : isXp ? (v >= 12 ? '#3ef2ff' : '#7cff6b') : def.color, isBig ? 0.85 : 0.68);
-  if (!isXp) {
-    // Rarity ring.
-    const rr = s * 1.35;
-    ctx.strokeStyle = withAlpha(ring.color, 0.85);
-    ctx.lineWidth = isBig ? 2.6 : 1.8;
-    ctx.setLineDash([s * 0.5, s * 0.36]);
-    ctx.lineDashOffset = -time * 26;
-    ctx.beginPath();
-    ctx.arc(x, y + bob, rr, 0, TAU);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    if (def.rarity === 'legendary') {
-      ctx.strokeStyle = withAlpha(ring.color, 0.45 + pulse * 0.3);
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.arc(x, y + bob, rr + 4 + pulse * 2, 0, TAU);
-      ctx.stroke();
-    }
-  }
+  drawGlow(ctx, 0, 0, s * 3, def.color, 0.42 + pulse * 0.16);
+  ctx.strokeStyle = withAlpha(ring.color, 0.9);
+  ctx.lineWidth = 2.6;
+  ctx.setLineDash([s * 0.55, s * 0.36]);
+  ctx.lineDashOffset = -time * 26;
+  ctx.beginPath();
+  ctx.arc(0, 0, s * 1.86 + pulse * 1.2, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
   ctx.restore();
-  drawItemIcon(ctx, kind, x, y + bob, s, time);
+  ctx.rotate(Math.sin(time * 2 + id) * 0.08);
+  drawItemIcon(ctx, kind, 0, 0, s, time);
+  ctx.restore();
 }

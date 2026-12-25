@@ -4,6 +4,8 @@ import {
 } from '../shared/constants';
 import { EVOLUTIONS } from '../shared/evolution';
 import type { PlayerProfile, VisualStyle } from '../shared/types';
+import { MenuBackdrop } from '../render/MenuBackdrop';
+import { drawChibiIcon } from '../render/chibiIcon';
 import type { BestScore } from './settings';
 import { button, el, setText, show, svgIcon, toggleFullscreen } from './dom';
 
@@ -30,6 +32,8 @@ export interface MenuInit {
 type StatusKind = 'info' | 'error' | 'success';
 
 const CODE_STRIP_RE = /[^A-HJ-NP-Z2-9]/g;
+const PREVIEW_CSS = 128;
+const EVO_ICON_CSS = 64;
 
 const ICON_PLAY = ['M11 7 L25 16 L11 25 Z'];
 const ICON_USERS = ['M11 14 A4 4 0 1 0 11 6 A4 4 0 1 0 11 14', 'M4 26 C4 20 7 17 11 17 C15 17 18 20 18 26', 'M22 15 A3 3 0 1 0 22 9 A3 3 0 1 0 22 15', 'M19 26 C19 21 21 19 24 19 C27 19 29 21 29 26'];
@@ -40,10 +44,56 @@ const ICON_MUTE = ['M19 12 L27 20', 'M27 12 L19 20'];
 const ICON_TROPHY = ['M9 6 H23 V13 A7 7 0 0 1 9 13 Z', 'M9 8 H5 V11 C5 14 7 15 9 15', 'M23 8 H27 V11 C27 14 25 15 23 15', 'M16 20 V26', 'M11 26 H21'];
 const ICON_FULLSCREEN = ['M5 12 V5 H12', 'M20 5 H27 V12', 'M27 20 V27 H20', 'M12 27 H5 V20'];
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgPath(d: string, fill: string, stroke: string, width: number): SVGPathElement {
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('d', d);
+  p.setAttribute('fill', fill);
+  p.setAttribute('stroke', stroke);
+  p.setAttribute('stroke-width', String(width));
+  p.setAttribute('stroke-linejoin', 'round');
+  p.setAttribute('stroke-linecap', 'round');
+  return p;
+}
+
+function svgCircle(cx: number, cy: number, r: number, fill: string, stroke: string, width: number): SVGCircleElement {
+  const c = document.createElementNS(SVG_NS, 'circle');
+  c.setAttribute('cx', String(cx));
+  c.setAttribute('cy', String(cy));
+  c.setAttribute('r', String(r));
+  c.setAttribute('fill', fill);
+  c.setAttribute('stroke', stroke);
+  c.setAttribute('stroke-width', String(width));
+  return c;
+}
+
+/** Drawn game emblem: inked shield + neon sword + spark. */
+function buildEmblem(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 96 96');
+  svg.setAttribute('class', 'emblem-svg');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  const ink = '#08060f';
+  svg.appendChild(svgPath('M48 6 L84 19 V45 C84 66 68 81 48 90 C28 81 12 66 12 45 V19 Z', '#221a4c', ink, 6));
+  svg.appendChild(svgPath('M48 15 L75 25 V45 C75 61 63 73 48 80 C33 73 21 61 21 45 V25 Z', 'none', '#3ef2ff', 3.4));
+  svg.appendChild(svgPath('M48 25 L53 38 L66 43 L53 48 L48 61 L43 48 L30 43 L43 38 Z', '#211548', ink, 3.4));
+  svg.appendChild(svgPath('M68 19 L74 25 L42 60 L33 66 L37 55 Z', '#f4f8ff', ink, 5));
+  svg.appendChild(svgPath('M67.5 23.5 L70 26 L38.5 60.5', 'none', '#3ef2ff', 2.6));
+  svg.appendChild(svgPath('M31 55 L46 70', 'none', ink, 10));
+  svg.appendChild(svgPath('M32 56 L45 69', 'none', '#ffd166', 4.6));
+  svg.appendChild(svgPath('M23 76 L34 65', 'none', ink, 11));
+  svg.appendChild(svgPath('M24.5 74.5 L33 66', 'none', '#ff8f3f', 5.4));
+  svg.appendChild(svgCircle(22.5, 77, 5.4, '#ffd166', ink, 4));
+  svg.appendChild(svgPath('M29 20 L32 27 L39 30 L32 33 L29 40 L26 33 L19 30 L26 27 Z', '#ff3ea5', ink, 4));
+  return svg;
+}
+
 /**
- * Main menu: profile customization (name / color / aura), Solo + Bot, online
- * room create/join, invite link handling, optional Socket.io server URL, mute
- * and persisted best score.
+ * Main menu: live arena backdrop + drawn chibi preview, profile customization
+ * (name / color / aura), Solo + Bot, online room create/join, invite link handling,
+ * optional Socket.io server URL, mute and persisted best score.
  */
 export class MenuScreen {
   readonly root: HTMLDivElement;
@@ -54,6 +104,15 @@ export class MenuScreen {
   private muted: boolean;
   private inviteCode: string;
   private busy = false;
+
+  // Backdrop + drawn art
+  private readonly backdrop: MenuBackdrop;
+  private readonly previewCanvas: HTMLCanvasElement;
+  private readonly previewSubEl: HTMLDivElement;
+  private readonly previewDimEl: HTMLDivElement;
+  private readonly evoCanvases: HTMLCanvasElement[] = [];
+  private readonly evoItems: HTMLLIElement[] = [];
+  private previewTier = 0;
 
   // Profile UI
   private readonly styleBtns = new Map<VisualStyle, HTMLButtonElement>();
@@ -95,42 +154,37 @@ export class MenuScreen {
     this.root = el('div', 'menu-screen screen');
     this.root.id = 'menu-screen';
 
-    // ── Animated backdrop ─────────────────────────────────────────────────────
-    const bg = el('div', 'menu-bg');
-    bg.setAttribute('aria-hidden', 'true');
-    bg.appendChild(el('div', 'menu-blob blob-a'));
-    bg.appendChild(el('div', 'menu-blob blob-b'));
-    bg.appendChild(el('div', 'menu-blob blob-c'));
-    bg.appendChild(el('div', 'menu-grid'));
-    const ringWrap = el('div', 'menu-rings');
-    ringWrap.appendChild(el('i', 'ring ring-1'));
-    ringWrap.appendChild(el('i', 'ring ring-2'));
-    ringWrap.appendChild(el('i', 'ring ring-3'));
-    bg.appendChild(ringWrap);
-    this.root.appendChild(bg);
+    // ── Live game-arena backdrop (Canvas 2D) ─────────────────────────────────
+    this.backdrop = new MenuBackdrop();
+    this.root.appendChild(this.backdrop.canvas);
+    const scrim = el('div', 'menu-scrim');
+    scrim.setAttribute('aria-hidden', 'true');
+    this.root.appendChild(scrim);
 
     const wrap = el('div', 'menu-wrap');
 
-    // ── Hero column ───────────────────────────────────────────────────────────
+    // ── Hero: emblem, chunky logo, tagline, feature chips ────────────────────
     const hero = el('header', 'menu-hero');
     const kicker = el('div', 'hero-kicker');
     kicker.appendChild(el('span', 'kicker-dot'));
     kicker.appendChild(el('span', '', 'ĐẤU TRƯỜNG 2D ONLINE · DARK NEON FANTASY'));
     hero.appendChild(kicker);
 
+    const logoRow = el('div', 'logo-row');
+    const emblem = el('div', 'logo-emblem');
+    emblem.appendChild(buildEmblem());
+    logoRow.appendChild(emblem);
     const logo = el('h1', 'logo');
     logo.setAttribute('aria-label', `${GAME_TITLE} ${GAME_SUBTITLE}`);
-    const logoMain = el('span', 'logo-main', GAME_TITLE);
-    const logoSub = el('span', 'logo-sub', GAME_SUBTITLE);
-    logo.appendChild(logoMain);
-    logo.appendChild(logoSub);
-    hero.appendChild(logo);
+    logo.appendChild(el('span', 'logo-main', GAME_TITLE));
+    logo.appendChild(el('span', 'logo-sub', GAME_SUBTITLE));
+    logoRow.appendChild(logo);
+    hero.appendChild(logoRow);
 
-    const tagline = el(
+    hero.appendChild(el(
       'p', 'tagline',
       'Hóa thân thành sinh linh neon, săn XP, tiến hóa qua 12 cấp hình thái và thống trị đấu trường vực tối.',
-    );
-    hero.appendChild(tagline);
+    ));
 
     const chips = el('div', 'hero-chips');
     for (const [tone, text] of [
@@ -145,36 +199,9 @@ export class MenuScreen {
       chips.appendChild(chip);
     }
     hero.appendChild(chips);
-
-    const evoStrip = el('div', 'evo-strip');
-    const evoHead = el('div', 'evo-strip-head');
-    evoHead.appendChild(el('span', 'evo-strip-title', 'HÀNH TRÌNH TIẾN HÓA'));
-    evoHead.appendChild(el('span', 'evo-strip-sub', 'Imp → Neon God'));
-    evoStrip.appendChild(evoHead);
-    const evoList = el('ol', 'evo-list');
-    EVOLUTIONS.forEach((evo) => {
-      const li = el('li', 'evo-item');
-      li.style.setProperty('--tier', evo.primary);
-      li.title = `${evolutionLabel(evo.index)} · ${evo.name} — ${evo.title}`;
-      const dot = el('i', 'evo-dot');
-      li.appendChild(dot);
-      li.appendChild(el('span', 'evo-num', String(evo.index + 1)));
-      evoList.appendChild(li);
-    });
-    evoStrip.appendChild(evoList);
-    const evoFoot = el('div', 'evo-strip-foot');
-    evoFoot.appendChild(el('span', 'evo-foot-name', 'Imp'));
-    evoFoot.appendChild(el('span', 'evo-foot-arrow', 'tiến hóa khi hạ đối thủ & ăn tinh tú XP'));
-    evoFoot.appendChild(el('span', 'evo-foot-name end', 'Neon God'));
-    evoStrip.appendChild(evoFoot);
-    hero.appendChild(evoStrip);
-
     wrap.appendChild(hero);
 
-    // ── Panels column ─────────────────────────────────────────────────────────
-    const panels = el('div', 'menu-panels');
-
-    // Profile panel
+    // ── Profile card with live drawn chibi preview ───────────────────────────
     const profilePanel = el('section', 'panel profile-panel');
     profilePanel.setAttribute('aria-label', 'Hồ sơ chiến binh');
     const pHead = el('div', 'panel-head');
@@ -183,13 +210,18 @@ export class MenuScreen {
     profilePanel.appendChild(pHead);
 
     const preview = el('div', 'profile-preview');
-    this.orb = el('div', 'preview-orb');
-    this.orb.appendChild(el('i', 'preview-orb-core'));
+    this.orb = el('div', 'preview-orb preview-stage');
+    this.previewCanvas = el('canvas', 'preview-canvas');
+    this.previewCanvas.setAttribute('aria-hidden', 'true');
+    this.orb.appendChild(this.previewCanvas);
     preview.appendChild(this.orb);
     const previewText = el('div', 'preview-text');
     this.orbName = el('div', 'preview-name', '');
     previewText.appendChild(this.orbName);
-    previewText.appendChild(el('div', 'preview-sub', 'Sẵn sàng tiến hóa · Cấp 1 · Imp'));
+    this.previewSubEl = el('div', 'preview-sub', 'Cấp 1 · Imp · ×1.0');
+    previewText.appendChild(this.previewSubEl);
+    this.previewDimEl = el('div', 'preview-sub preview-sub-dim', 'Sinh linh khởi đầu của đấu trường');
+    previewText.appendChild(this.previewDimEl);
     preview.appendChild(previewText);
     profilePanel.appendChild(preview);
 
@@ -206,7 +238,7 @@ export class MenuScreen {
     nameField.appendChild(this.nameInput);
     profilePanel.appendChild(nameField);
 
-    const colorBlock = el('div', 'field');
+    const colorBlock = el('div', 'field field-inline');
     const colorHead = el('div', 'field-row');
     colorHead.appendChild(el('span', 'field-label', 'Màu cơ thể'));
     this.colorLabel = el('span', 'field-value', '');
@@ -229,7 +261,7 @@ export class MenuScreen {
     colorBlock.appendChild(colorRow);
     profilePanel.appendChild(colorBlock);
 
-    const auraBlock = el('div', 'field');
+    const auraBlock = el('div', 'field field-inline');
     const auraHead = el('div', 'field-row');
     auraHead.appendChild(el('span', 'field-label', 'Hào quang'));
     this.auraLabel = el('span', 'field-value', '');
@@ -252,9 +284,9 @@ export class MenuScreen {
     }
     auraBlock.appendChild(auraRow);
     profilePanel.appendChild(auraBlock);
-    panels.appendChild(profilePanel);
+    wrap.appendChild(profilePanel);
 
-    // Play panel
+    // ── Play card: solo + online ─────────────────────────────────────────────
     const playPanel = el('section', 'panel play-panel');
     playPanel.setAttribute('aria-label', 'Bắt đầu trò chơi');
     const gHead = el('div', 'panel-head');
@@ -276,7 +308,7 @@ export class MenuScreen {
     this.inviteBanner.appendChild(this.inviteGoBtn);
     playPanel.appendChild(this.inviteBanner);
 
-    // Solo button
+    // Solo button → primary arcade CTA
     this.soloBtn = button('btn btn-primary btn-play-solo', '', () => {
       if (this.busy) return;
       try {
@@ -286,12 +318,14 @@ export class MenuScreen {
       }
     });
     const soloIcon = el('span', 'btn-play-icon');
-    soloIcon.appendChild(svgIcon(ICON_PLAY, '0 0 32 32', 2.4));
+    soloIcon.appendChild(svgIcon(ICON_PLAY, '0 0 32 32', 3));
     this.soloBtn.appendChild(soloIcon);
     const soloText = el('span', 'btn-play-text');
-    soloText.appendChild(el('span', 'btn-play-title', 'Chơi nhanh (Solo + Bot)'));
-    soloText.appendChild(el('span', 'btn-play-sub', 'Vào ngay · tùy chỉnh chế độ, số bot & thời lượng ở phòng chờ'));
+    soloText.appendChild(el('span', 'btn-play-title', 'CHƠI NGAY'));
+    soloText.appendChild(el('span', 'btn-play-sub', 'Solo + Bot · vào trận tức thì'));
     this.soloBtn.appendChild(soloText);
+    const soloBadge = el('span', 'btn-play-badge', '▶');
+    this.soloBtn.appendChild(soloBadge);
     playPanel.appendChild(this.soloBtn);
 
     // Online create + join
@@ -300,9 +334,9 @@ export class MenuScreen {
       void this.doCreate();
     });
     const createIcon = el('span', 'btn-line-icon');
-    createIcon.appendChild(svgIcon(ICON_USERS, '0 0 32 32', 2.4));
+    createIcon.appendChild(svgIcon(ICON_USERS, '0 0 32 32', 2.6));
     const createText = el('span', 'btn-line-text');
-    createText.appendChild(el('span', 'btn-line-title', 'Tạo phòng Online'));
+    createText.appendChild(el('span', 'btn-line-title', 'TẠO PHÒNG'));
     this.createSub = el('span', 'btn-line-sub', 'P2P · nhận mã 5 ký tự & link mời');
     createText.appendChild(this.createSub);
     this.createBtn.appendChild(createIcon);
@@ -323,8 +357,8 @@ export class MenuScreen {
     this.joinBtn = button('btn btn-secondary btn-join', '', () => {
       void this.doJoin();
     });
-    this.joinBtn.appendChild(svgIcon(ICON_LOGIN, '0 0 32 32', 2.6));
-    this.joinBtn.appendChild(el('span', '', 'Vào phòng'));
+    this.joinBtn.appendChild(svgIcon(ICON_LOGIN, '0 0 32 32', 2.8));
+    this.joinBtn.appendChild(el('span', '', 'VÀO PHÒNG'));
     joinRow.appendChild(this.joinBtn);
     onlineGrid.appendChild(joinRow);
     playPanel.appendChild(onlineGrid);
@@ -394,7 +428,7 @@ export class MenuScreen {
     this.bestEl.appendChild(bestIcon);
     this.bestText = el('span', 'best-text', '');
     this.bestEl.appendChild(this.bestText);
-    this.bestEl.appendChild(el('span', 'best-tag', 'KỶ LỤC CỦA BẠN'));
+    this.bestEl.appendChild(el('span', 'best-tag', 'KỶ LỤC'));
     playPanel.appendChild(this.bestEl);
 
     // Footer utilities: mute + visual style + fullscreen + controls help
@@ -462,9 +496,58 @@ export class MenuScreen {
     help.appendChild(helpBody);
     utilRow.appendChild(help);
     playPanel.appendChild(utilRow);
+    wrap.appendChild(playPanel);
 
-    panels.appendChild(playPanel);
-    wrap.appendChild(panels);
+    // ── Evolution strip: all 12 forms drawing real procedural chibis ────────
+    const evoStrip = el('section', 'evo-strip');
+    evoStrip.setAttribute('aria-label', 'Hành trình tiến hóa');
+    const evoHead = el('div', 'evo-strip-head');
+    evoHead.appendChild(el('span', 'evo-strip-title', 'HÀNH TRÌNH TIẾN HÓA'));
+    evoHead.appendChild(el('span', 'evo-strip-sub', 'Imp → Neon God'));
+    evoStrip.appendChild(evoHead);
+    const evoList = el('ol', 'evo-list');
+    EVOLUTIONS.forEach((evo, i) => {
+      const li = el('li', 'evo-item');
+      const rarity = i >= 11 ? 'mythic' : i >= 9 ? 'legend' : i >= 6 ? 'epic' : i >= 3 ? 'rare' : 'common';
+      li.classList.add(`rarity-${rarity}`);
+      li.style.setProperty('--tier', evo.primary);
+      li.style.setProperty('--tier-trail', evo.trail);
+      li.style.setProperty('--step-i', String(i));
+      li.title = `${evolutionLabel(evo.index)} · ${evo.name} — ${evo.title} (×${evo.scale.toFixed(2)})`;
+      li.setAttribute('role', 'button');
+      li.setAttribute('tabindex', '0');
+      li.setAttribute('aria-label', `Xem trước ${evolutionLabel(evo.index)} ${evo.name}`);
+      if (i === 0) {
+        li.classList.add('is-current');
+        li.classList.add('is-selected');
+      }
+      const frame = el('span', 'evo-frame');
+      const cv = el('canvas', 'evo-canvas');
+      cv.setAttribute('aria-hidden', 'true');
+      frame.appendChild(cv);
+      this.evoCanvases.push(cv);
+      li.appendChild(frame);
+      li.appendChild(el('span', 'evo-num', String(i + 1)));
+      if (i === 0) li.appendChild(el('span', 'evo-badge', 'BẠN'));
+      const selectTier = (): void => this.selectPreviewTier(i);
+      li.addEventListener('click', selectTier);
+      li.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          selectTier();
+        }
+      });
+      this.evoItems.push(li);
+      evoList.appendChild(li);
+    });
+    evoStrip.appendChild(evoList);
+    const evoFoot = el('div', 'evo-strip-foot');
+    evoFoot.appendChild(el('span', 'evo-foot-name', 'Imp'));
+    evoFoot.appendChild(el('span', 'evo-foot-arrow', 'tiến hóa khi hạ đối thủ & ăn tinh tú XP'));
+    evoFoot.appendChild(el('span', 'evo-foot-name end', 'Neon God'));
+    evoStrip.appendChild(evoFoot);
+    wrap.appendChild(evoStrip);
+
     this.root.appendChild(wrap);
     host.appendChild(this.root);
 
@@ -489,12 +572,44 @@ export class MenuScreen {
       show(this.inviteBanner, true);
     }
 
+    this.drawArt();
     this.setMuted(init.muted);
     this.setVisualStyle(init.visualStyle);
     this.setBest(init.best);
     this.syncProfileUi();
     this.refreshServerUi();
     this.refreshJoinEnabled();
+  }
+
+  /** Vẽ lại toàn bộ tranh chibi (preview hồ sơ + 12 cấp tiến hóa) theo bảng màu hiện tại. */
+  private drawArt(): void {
+    for (let i = 0; i < this.evoCanvases.length; i++) {
+      drawChibiIcon(this.evoCanvases[i]!, i, EVO_ICON_CSS, { facing: 0.24, tierScaleProgress: true });
+    }
+    this.drawPreview();
+  }
+
+  private selectPreviewTier(tier: number): void {
+    this.previewTier = Math.max(0, Math.min(EVOLUTIONS.length - 1, tier));
+    for (let i = 0; i < this.evoItems.length; i++) {
+      this.evoItems[i]!.classList.toggle('is-selected', i === this.previewTier);
+    }
+    const evo = EVOLUTIONS[this.previewTier]!;
+    setText(this.previewSubEl, `Cấp ${this.previewTier + 1} · ${evo.name} · ×${evo.scale.toFixed(2)}`);
+    setText(this.previewDimEl, evo.title);
+    this.backdrop.setFeaturedTier(this.previewTier);
+    this.drawPreview();
+  }
+
+  private drawPreview(): void {
+    const evo = EVOLUTIONS[this.previewTier]!;
+    drawChibiIcon(this.previewCanvas, this.previewTier, PREVIEW_CSS, {
+      accent: this.previewTier === 0 ? this.profile.color : evo.primary,
+      aura: this.previewTier === 0 ? this.profile.aura : evo.trail,
+      portrait: true,
+      facing: 0.26,
+      tint: this.previewTier === 0,
+    });
   }
 
   /** Đồng bộ trạng thái nút chọn bảng màu. */
@@ -504,6 +619,8 @@ export class MenuScreen {
       b.classList.toggle('is-active', on);
       b.setAttribute('aria-pressed', String(on));
     }
+    this.backdrop.refreshTheme();
+    this.drawArt();
   }
 
   private effectiveName(): string {
@@ -534,11 +651,13 @@ export class MenuScreen {
     const aName = AURA_PRESETS.find((p) => p.hex === this.profile.aura)?.label ?? 'Tùy chỉnh';
     setText(this.colorLabel, cName);
     setText(this.auraLabel, aName);
+    this.backdrop.setAccent(this.profile.color, this.profile.aura);
+    this.drawPreview();
   }
 
   private refreshServerUi(): void {
     const isServer = this.serverUrl.length > 0;
-    setText(this.createSub, isServer ? 'Máy chủ Socket.io · nhận mã 5 ký tự & link mời' : 'P2P · nhận mã 5 ký tự & link mời');
+    setText(this.createSub, isServer ? 'Máy chủ Socket.io · nhận mã & link mời' : 'P2P · nhận mã 5 ký tự & link mời');
     this.serverDetails.classList.toggle('active', isServer);
   }
 
@@ -662,10 +781,13 @@ export class MenuScreen {
   show(): void {
     show(this.root, true);
     this.root.classList.remove('leaving');
+    this.drawArt();
+    this.backdrop.start();
   }
 
   hide(): void {
     show(this.root, false);
+    this.backdrop.stop();
     if (document.activeElement instanceof HTMLElement && this.root.contains(document.activeElement)) {
       document.activeElement.blur();
     }

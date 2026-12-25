@@ -1,8 +1,8 @@
 import { FX_CAPS, PARTICLE_BUDGET } from '../shared/constants';
 import { getTierBalance } from '../shared/balance';
 import { getEvolution } from '../shared/evolution';
-import { BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, TOXIC, VIOLET, VOID, WHITE, hexToRgb, withAlpha } from './palette';
-import { ITEMS, RARITY_RING } from '../shared/items';
+import { BLOOD, CYAN, EMBER, GOLD, ICE, INK, MAGENTA, TOXIC, VIOLET, WHITE, hexToRgb, withAlpha } from './palette';
+import { ITEMS } from '../shared/items';
 import type { GameEvent, PickupKind } from '../shared/types';
 import { TAU, drawGlowRGB, drawGlow, easeOutCubic, clamp01 } from './RenderUtils';
 import { drawPlayerSilhouette } from './drawPlayer';
@@ -377,12 +377,11 @@ export class VfxSystem {
       this.spawnParticle(x, y, Math.cos(a) * sp, Math.sin(a) * sp - 30, 0.28 + Math.random() * 0.35, 1.8 + Math.random() * 2.6, pc, P_STAR, 0.9, 0, false);
     }
     if (!isXp) {
-      const ring = def ? RARITY_RING[def.rarity].color : col;
       this.addShock(x, y, 8, big ? 120 : def && def.rarity === 'legendary' ? 96 : 64, col, 0.4, 3.5);
       if (def) {
         const label = kind === 'heal' ? '+HP' : def.short;
-        const size = kind === 'heal' || big ? 19 : 17;
-        this.addText(x, y - 20, label, ring === '#ffffff' ? col : col, size, 0.95);
+        const size = kind === 'heal' || big ? 16.5 : 14;
+        this.addText(x, y - 18, label, col, size, 0.82);
       }
     }
   }
@@ -629,6 +628,32 @@ export class VfxSystem {
 
   /** Upper additive layer: slash arcs, particles, floating numbers. */
   drawOver(ctx: CanvasRenderingContext2D, time: number, bounds: { left: number; right: number; top: number; bottom: number }): void {
+    // Ink rim under every slash: the arc reads as an inked cel-FX stroke before neon layers stack on top.
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const s of this.slashes) {
+      if (!s.active) continue;
+      if (s.x < bounds.left - 260 || s.x > bounds.right + 260 || s.y < bounds.top - 260 || s.y > bounds.bottom + 260) continue;
+      const p = clamp01(1 - s.life / s.maxLife);
+      const reveal = easeOutCubic(clamp01(p * 1.9));
+      const fade = Math.pow(1 - p, 1.45);
+      const start = s.angle - s.dir * s.half;
+      const end = start + s.dir * s.sweep * reveal;
+      const radius = s.range * (0.86 + 0.14 * reveal);
+      const big = (s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1) * (0.8 + s.tier * 0.05);
+      const a0 = s.dir === 1 ? start : end;
+      const a1 = s.dir === 1 ? end : start;
+      const ccw = s.dir !== 1;
+      ctx.globalAlpha = fade * 0.92;
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = (26 + s.tier * 1.4) * big;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, radius - 10, a0, a1, ccw);
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Slash arcs: 3 layers (outer bloom, mid neon, white core).
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -775,9 +800,14 @@ export class VfxSystem {
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.scale(pop, pop);
-      ctx.font = `800 ${t.size}px ${FONT}`;
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = withAlpha(VOID, 0.8 * alpha);
+      ctx.font = `900 ${t.size}px ${FONT}`;
+      const inkW = Math.max(3.6, Math.min(7.5, t.size * 0.36));
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = inkW;
+      ctx.strokeStyle = withAlpha(INK, 0.96 * alpha);
+      ctx.strokeText(t.text, 0, 0);
+      ctx.lineWidth = Math.max(1.2, inkW * 0.26);
+      ctx.strokeStyle = withAlpha(WHITE, 0.85 * alpha);
       ctx.strokeText(t.text, 0, 0);
       ctx.fillStyle = withAlpha(t.color, alpha);
       ctx.fillText(t.text, 0, 0);

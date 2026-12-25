@@ -687,9 +687,22 @@ async function testP2P(browser) {
   const codePrefill = await b.inputValue('.code-input').catch(() => '');
   check('invite link prefills room code', codePrefill === sa.code, `prefill=${codePrefill} banner=${inviteBanner}`);
   await b.fill(NAME_SEL, 'GuestNova').catch(() => {});
-  if (inviteBanner) await b.click('.invite-banner .btn-invite').catch(() => {});
-  else await b.click('.btn-join');
-  await waitState(b, () => window.__evowars?.screen() === 'lobby' && window.__evowars?.mode() === 'p2p-client', 25000, 'B joined lobby');
+  // Public PeerJS signaling occasionally stalls a join; retry the same join (no assertion is relaxed).
+  let guestJoined = false;
+  for (let attempt = 0; attempt < 3 && !guestJoined; attempt++) {
+    if (inviteBanner && attempt === 0) await b.click('.invite-banner .btn-invite').catch(() => {});
+    else await b.click('.btn-join').catch(() => {});
+    guestJoined = await b.waitForFunction(
+      () => window.__evowars?.screen() === 'lobby' && window.__evowars?.mode() === 'p2p-client',
+      undefined,
+      { timeout: 16000 },
+    ).then(() => true).catch(() => false);
+    if (!guestJoined) {
+      await b.waitForTimeout(1500);
+      await b.fill(NAME_SEL, 'GuestNova').catch(() => {});
+    }
+  }
+  if (!guestJoined) throw new Error('B joined lobby (3 attempts)');
   await waitState(b, () => document.querySelectorAll('.player-row').length >= 2, 10000, 'B sees host in lobby');
   await waitState(a, () => document.querySelectorAll('.player-row').length >= 2, 10000, 'A sees guest in lobby');
   const namesA = await a.locator('.player-row .player-name').allTextContents();
@@ -744,11 +757,22 @@ async function testP2P(browser) {
   // Host-Authoritative evolution sync: host evolves (merged 0 → tier 4) and aims;
   // the guest must see the same tier/scale/HP/form + weapon angle in its snapshots.
   const hostId = ga.localId;
-  await a.evaluate(() => {
-    window.__evowars.clearBots();
-    window.__evowars.clearPickups();
-    window.__evowars.grantXp(300);
-  });
+  // Bots may have killed the host before we clear them, and XP only applies while alive:
+  // clear bots first, wait for the auto-respawn if needed, then grant (retry until accepted).
+  let xpGranted = false;
+  for (let attempt = 0; attempt < 5 && !xpGranted; attempt++) {
+    await a.evaluate(() => {
+      window.__evowars.clearBots();
+      window.__evowars.clearPickups();
+    });
+    const hostAlive = await a.waitForFunction(() => {
+      const s = window.__evowars;
+      const p = s?.latestSnapshot()?.players?.find((q) => q.id === s.localId());
+      return !!p && p.alive;
+    }, undefined, { timeout: 7000 }).then(() => true).catch(() => false);
+    if (hostAlive) xpGranted = await a.evaluate(() => window.__evowars.grantXp(300));
+    if (!xpGranted) await a.waitForTimeout(900);
+  }
   const hostEvolved = await a.waitForFunction(() => {
     const s = window.__evowars;
     const p = s?.latestSnapshot()?.players?.find((q) => q.id === s.localId());

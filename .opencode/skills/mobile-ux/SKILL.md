@@ -108,3 +108,10 @@ Quy tắc CSS:
 - [ ] `visibilitychange` → pause đúng; quay lại không nhảy vọt vị trí.
 - [ ] Particle mobile ≤ 250; FPS trung bình ≥ 30 khi có ≥ 6 thực thể; không console error.
 - [ ] `prefers-reduced-motion` bật → giảm hiệu ứng rung/particle nhưng gameplay vẫn rõ.
+
+## 9. HUD Ink Arcade & tránh chồng toast (đang áp dụng)
+
+- HUD dùng panel nền đặc viền mực 3px, thanh HP/XP/EXP có khung mực dày, chân dung chibi vẽ bằng `chibiIcon.ts` theo cấp hiện tại.
+- `.toast-stack` là overlay thông báo giữa-trên (`pointer-events: none`): trong trận đặt `top: calc(176px + var(--safe-t))` để không đè cụm `.hud-center` (pill cấp + đồng hồ + điểm + mục tiêu + chip combo chém); mobile dọc `190px`, mobile landscape `(max-width:720px) and (max-height:520px)` dùng `112px`. Khi đổi kích thước `.hud-center` phải cộng lại chiều cao cụm này.
+- `.hud-goal` là pill nhỏ viền mực, chữ vàng nhạt, không chặn thao tác.
+- Lobby desktop: `.toast-stack` neo đáy-trái (`bottom`, `left`) để không che tiêu đề mã phòng.

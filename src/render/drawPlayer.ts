@@ -1,10 +1,13 @@
 import { getTierBalance } from '../shared/balance';
 import { BASE_RADIUS, getEvolution, type EvolutionTier } from '../shared/evolution';
 import type { AttackPhase, BuffKind } from '../shared/types';
-import { BLOOD, CYAN, EMBER, GOLD, ICE, VIOLET, VOID, WHITE, withAlpha } from './palette';
-import { TAU, drawGlow, easeOutCubic } from './RenderUtils';
+import { BLOOD, CYAN, EMBER, GOLD, ICE, INK, VIOLET, VOID, WHITE, darken, lighten, mixHex, withAlpha } from './palette';
+import { TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, easeOutCubic } from './RenderUtils';
 import { drawWeapon } from './drawWeapon';
-import type { Look, Mood } from './chibiShared';
+import {
+  drawTwinkle, lineColor, refinedLineWidth, starPath, tierVisualBoost, tierWeaponBoost,
+  type Look, type Mood,
+} from './chibiShared';
 import { drawBack, drawFront, drawGroundAura, drawLegs, drawOutfit } from './chibiBody';
 import { drawHead } from './chibiHead';
 
@@ -45,14 +48,22 @@ export interface PlayerVisual {
 }
 
 export interface DrawPlayerOptions {
-  /** Local player gets unmistakable ring markers (beyond color). */
+  /** Local player gets unmistakable subtle locator ring under feet. */
   local?: boolean;
   alpha?: number;
   /** Only draw a flat neon silhouette (afterimages). */
   silhouette?: boolean;
+  /** Derive character primary/secondary/trail colors from `p.color` (used for lobby avatars). */
+  customColor?: boolean;
 }
 
 type Ctx = CanvasRenderingContext2D;
+
+/**
+ * Render-side enlargement so fighters read as bold, detailed 2D illustrations on screen
+ * (visual only: collision radius, reach and balance numbers stay untouched).
+ */
+export const CHARACTER_RENDER_SCALE = 2;
 
 /** Reused per-call Look (render is single-threaded; avoids per-frame allocations). */
 const LOOK: Look = {
@@ -77,11 +88,11 @@ const LOOK: Look = {
 
 /** Soft chibi body + oversized head silhouette, shared by flash/afterimage. */
 function chibiPath(ctx: Ctx, R: number): void {
-  const hr = R * 0.9;
+  const hr = R * 0.88;
   ctx.beginPath();
-  ctx.ellipse(0, R * 0.42, R * 0.6, R * 0.46, 0, 0, TAU);
-  ctx.moveTo(hr * 1.02, -R * 0.34);
-  ctx.ellipse(0, -R * 0.34, hr * 1.02, hr * 0.94, 0, 0, TAU);
+  ctx.ellipse(0, R * 0.43, R * 0.56, R * 0.45, 0, 0, TAU);
+  ctx.moveTo(hr * 1.0, -R * 0.34);
+  ctx.ellipse(0, -R * 0.34, hr * 1.0, hr * 0.92, 0, 0, TAU);
 }
 
 function computeMood(p: PlayerVisual): Mood {
@@ -97,7 +108,7 @@ export function drawPlayerSilhouette(
   ctx: Ctx, x: number, y: number, angle: number, tier: number, color: string, alpha: number,
 ): void {
   const bal = getTierBalance(tier);
-  const R = bal.radius;
+  const R = bal.radius * CHARACTER_RENDER_SCALE * tierVisualBoost(tier);
   ctx.save();
   ctx.globalAlpha = alpha;
   ctx.translate(x, y);
@@ -118,8 +129,15 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   }
   const stealth = (p.buffs.stealth ?? 0) > 0;
   const effAlpha = alpha * (stealth ? 0.38 : 1);
-  const R = BASE_RADIUS * (p.scale ?? bal.scale);
   const tier = p.tier;
+  const visualBoost = tierVisualBoost(tier);
+  const R = BASE_RADIUS * (p.scale ?? bal.scale) * CHARACTER_RENDER_SCALE * visualBoost;
+
+  // Resolve palette (optionally custom-colored for lobby avatars without muddy overlay wash).
+  const primary = opts.customColor ? p.color : evo.primary;
+  const secondary = opts.customColor ? darken(p.color, 0.56) : evo.secondary;
+  const gem = opts.customColor ? mixHex(WHITE, p.aura || p.color, 0.36) : evo.gem;
+  const trail = opts.customColor ? lighten(p.color, 0.36) : evo.trail;
 
   // ── Evolve pop envelope: charge shrink → overshoot pop → settle. ─────────
   const evolveT = p.evolveT ?? 0;
@@ -132,57 +150,94 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     const p01 = Math.min(1, Math.max(0, 1 - evolveT / evolveDur));
     if (p01 < 0.22) {
       const k = p01 / 0.22;
-      env = 1 - 0.16 * k;
-      evolveFlash = 0.22 * k;
+      env = 1 - 0.14 * k;
+      evolveFlash = 0.28 * k;
       evolvePulse = k;
     } else if (p01 < 1) {
       const q = (p01 - 0.22) / 0.78;
-      env = 0.84 + 0.16 * easeOutCubic(Math.min(1, q * 5))
-        + (0.20 + 0.18 * evolvePower) * Math.sin(Math.PI * Math.pow(q, 0.7));
-      evolveFlash = Math.max(0, 1 - q * 2.1) * 0.9;
-      evolvePulse = Math.max(0, 1 - q * 1.4);
+      env = 0.86 + 0.14 * easeOutCubic(Math.min(1, q * 5))
+        + (0.22 + 0.18 * evolvePower) * Math.sin(Math.PI * Math.pow(q, 0.7));
+      evolveFlash = Math.max(0, 1 - q * 2.0) * 0.92;
+      evolvePulse = Math.max(0, 1 - q * 1.35);
     }
   }
   const Rv = R * env;
 
-  // Ground aura + shadow are drawn unrotated so they sit under the feet.
+  // Ground aura + magic circle drawn unrotated so they sit flat beneath the feet.
   drawGroundAura(ctx, p.x, p.y, Rv, tier, time, effAlpha, opts.local === true);
 
-  // Hit shake (tiny deterministic jitter).
+  // Hit shake (subtle deterministic recoil).
   let shakeX = 0;
   let shakeY = 0;
   if (p.hit) {
-    shakeX = Math.sin(time * 91) * R * 0.055;
-    shakeY = Math.cos(time * 77) * R * 0.04;
+    shakeX = Math.sin(time * 91) * R * 0.048;
+    shakeY = Math.cos(time * 77) * R * 0.036;
   }
 
   ctx.save();
   ctx.globalAlpha = effAlpha;
   ctx.translate(p.x + shakeX, p.y + shakeY);
 
-  // Ground shadow.
-  ctx.fillStyle = withAlpha(VOID, 0.42);
+  // Soft multi-layered ground contact shadow (key light top-left → shadow offsets bottom-right).
+  const shY = Rv * 0.96;
+  const shX = Rv * 0.08;
+  const penumbraGrad = cachedRadialGradient(ctx, 'char-shadow-pen', shX, shY, Rv * 0.12, shX, shY, Rv * 1.04, [
+    [0, withAlpha(VOID, 0.62)],
+    [0.52, withAlpha(INK, 0.34)],
+    [1, withAlpha(VOID, 0)],
+  ]);
+  ctx.save();
+  ctx.translate(shX, shY);
+  ctx.scale(1, 0.34);
+  ctx.fillStyle = penumbraGrad;
   ctx.beginPath();
-  ctx.ellipse(0, Rv * 0.9, Rv * 0.68, Rv * 0.22, 0, 0, TAU);
+  ctx.arc(0, 0, Rv * 1.04, 0, TAU);
   ctx.fill();
+  ctx.restore();
+
+  // Tight ambient occlusion umbra directly under the boots.
+  ctx.fillStyle = withAlpha(VOID, 0.56);
+  ctx.beginPath();
+  ctx.ellipse(Rv * 0.03, Rv * 0.94, Rv * 0.54, Rv * 0.16, 0, 0, TAU);
+  ctx.fill();
+
+  // Colored floor bounce reflection from the hero's aura onto the stone beneath.
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  drawGlow(ctx, 0, Rv * 0.9, Rv * 0.95, primary, 0.14 + tier * 0.012);
+  ctx.restore();
 
   ctx.rotate(p.angle + Math.PI / 2);
 
-  // Outer bloom (additive, cheap radial glow sprite).
+  // Soft atmospheric outer bloom (bigger & richer as tier climbs).
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const glowA = (0.26 + tier * 0.018 + evolvePulse * 0.35) * (0.85 + 0.15 * Math.sin(time * 2.2 + tier));
-  drawGlow(ctx, 0, -Rv * 0.08, Rv * (1.55 + tier * 0.045 + evolvePulse * 0.6), evolvePulse > 0.2 ? WHITE : evo.primary, glowA);
+  const glowA = (0.2 + tier * 0.02 + evolvePulse * 0.38) * (0.86 + 0.14 * Math.sin(time * 2.2 + tier));
+  drawGlow(ctx, 0, -Rv * 0.08, Rv * (1.58 + tier * 0.06 + evolvePulse * 0.72), evolvePulse > 0.25 ? WHITE : primary, glowA);
+  if (tier >= 7) {
+    // High-tier secondary atmospheric halo.
+    drawGlow(ctx, 0, -Rv * 0.25, Rv * (2.05 + tier * 0.05), trail, 0.1 + (tier - 7) * 0.022);
+  }
   ctx.restore();
 
-  // Evolve charge swirl behind the body.
+  // Evolve ascension beam & converging energy swirl behind the body.
   if (evolvePulse > 0.02) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.strokeStyle = withAlpha(evo.trail, 0.5 * evolvePulse);
-    ctx.lineWidth = Math.max(1.5, Rv * 0.06);
+    const beamH = Rv * (3.6 + evolvePower * 2.2);
+    const beamW = Rv * (0.7 + evolvePulse * 0.85);
+    const beam = cachedLinearGradient(ctx, 'evolve-beam', 0, -beamH * 0.75, 0, Rv * 0.9, [
+      [0, withAlpha(WHITE, 0)],
+      [0.45, withAlpha(trail, 0.26 * evolvePulse)],
+      [0.82, withAlpha(primary, 0.42 * evolvePulse)],
+      [1, withAlpha(WHITE, 0)],
+    ]);
+    ctx.fillStyle = beam;
+    ctx.fillRect(-beamW * 0.5, -beamH * 0.75, beamW, beamH * 0.75 + Rv * 0.9);
+    ctx.strokeStyle = withAlpha(trail, 0.65 * evolvePulse);
+    ctx.lineWidth = Math.max(1.5, Rv * 0.055);
     ctx.beginPath();
-    ctx.arc(0, Rv * 0.1, Rv * (1.35 - evolvePulse * 0.35), 0, TAU);
+    ctx.arc(0, Rv * 0.05, Rv * (1.55 - evolvePulse * 0.45), 0, TAU);
     ctx.stroke();
     ctx.restore();
   }
@@ -191,11 +246,10 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   const moving = p.moving === true;
   const runPhase = time * 11 + tier * 0.7;
   const hopAmt = moving && !p.dashActive ? Math.abs(Math.sin(runPhase)) : 0;
-  let hop = hopAmt * Rv * 0.075;
+  const hop = hopAmt * Rv * 0.075;
   let lungeY = 0; // local forward is -y
   let atkK = 0;
   let swing = 0;
-  // Weapon / body angle diff (from aim to body).
   const weaponAim = p.atk !== 'idle' ? p.atkAngle : (p.weaponAngle ?? p.angle);
   let aimDelta = weaponAim - p.angle;
   if (aimDelta > Math.PI) aimDelta -= TAU;
@@ -205,7 +259,7 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     const k = easeOutCubic(p.atkProg);
     swing = -0.95 * p.atkDir * (0.4 + 0.6 * k);
     atkK = 0.45 * (0.4 + 0.6 * k);
-    lungeY = Rv * 0.07 * k; // lean back slightly
+    lungeY = Rv * 0.07 * k;
   } else if (p.atk === 'active') {
     const k = easeOutCubic(p.atkProg);
     swing = p.atkDir * (-0.95 + 2.1 * k);
@@ -218,46 +272,45 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     lungeY = -Rv * 0.04 * (1 - k);
   }
 
-  const breathe = Math.sin(time * 2.6 + tier * 1.3);
+  const breathe = Math.sin(time * 2.5 + tier * 1.3);
   let sx = 1;
   let sy = 1;
   if (p.dashActive) {
     sx = 0.8;
-    sy = 1.26;
+    sy = 1.25;
   } else if (p.hit) {
-    sx = 1.14;
-    sy = 0.84;
+    sx = 1.11;
+    sy = 0.88;
   } else if (p.atk !== 'idle') {
-    sx = 1 - atkK * 0.07;
-    sy = 1 + atkK * 0.09;
+    sx = 1 - atkK * 0.06;
+    sy = 1 + atkK * 0.08;
   } else if (moving) {
-    // run hop / squash at landing + lean into the run
     const land = 0.5 - hopAmt;
-    sy = 1 + land * 0.06;
-    sx = 1 - land * 0.045 + atkK * 0.0;
+    sy = 1 + land * 0.055;
+    sx = 1 - land * 0.04;
   } else {
-    sy = 1 + breathe * 0.022 + evolvePulse * 0.04;
-    sx = 1 - breathe * 0.017;
+    sy = 1 + breathe * 0.02 + evolvePulse * 0.035;
+    sx = 1 - breathe * 0.015;
   }
 
   // Body frame: lunge, hop, squash/stretch, lean.
   ctx.save();
   ctx.translate(0, lungeY - hop);
-  const lean = moving && p.atk === 'idle' ? Math.sin(runPhase) * 0.05 : 0;
+  const lean = moving && p.atk === 'idle' ? Math.sin(runPhase) * 0.045 : 0;
   ctx.rotate(lean);
   ctx.scale(sx, sy);
 
-  // Populate reusable look.
-  const hr = Rv * 0.9;
+  // Populate reusable Look.
+  const hr = Rv * 0.88;
   const hy = -Rv * 0.34;
   LOOK.tier = tier;
   LOOK.R = Rv;
   LOOK.time = time;
   LOOK.evo = evo;
-  LOOK.primary = evo.primary;
-  LOOK.secondary = evo.secondary;
-  LOOK.gem = evo.gem;
-  LOOK.trail = evo.trail;
+  LOOK.primary = primary;
+  LOOK.secondary = secondary;
+  LOOK.gem = gem;
+  LOOK.trail = trail;
   LOOK.mood = computeMood(p);
   LOOK.moving = moving;
   LOOK.runPhase = runPhase;
@@ -265,21 +318,27 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   LOOK.blink = LOOK.mood === 'surprised'
     ? 1
     : blinkCycle < 0.13 ? Math.max(0.08, Math.abs(blinkCycle - 0.065) / 0.065) : 1;
-  const lookMag = moving || p.atk === 'active' ? 1.25 : 1;
-  LOOK.lookX = Math.sin(aimDelta) * hr * 0.05 * lookMag;
-  LOOK.lookY = ((p.atk === 'active' ? -0.05 : -0.022) + (moving ? -0.03 : 0)) * hr * lookMag;
+  const lookMag = moving || p.atk === 'active' ? 1.2 : 1;
+  LOOK.lookX = Math.sin(aimDelta) * hr * 0.048 * lookMag;
+  LOOK.lookY = ((p.atk === 'active' ? -0.042 : -0.016) + (moving ? -0.022 : 0)) * hr * lookMag;
   LOOK.attackK = atkK;
   LOOK.hy = hy;
   LOOK.hr = hr;
 
-  // Legs, back accessories, outfit, oversized head (incl. face), front bits.
-  drawLegs(ctx, LOOK);
+  // Back accessories → legs → outfit → ambient occlusion neck shadow → head → front bits.
   drawBack(ctx, LOOK);
+  drawLegs(ctx, LOOK);
   drawOutfit(ctx, LOOK);
 
+  // Soft ambient occlusion cast by the oversized head onto the upper torso/collar.
+  ctx.fillStyle = withAlpha(darken(secondary, 0.45), 0.42);
+  ctx.beginPath();
+  ctx.ellipse(0, Rv * 0.16, Rv * 0.44, Rv * 0.18, 0, 0, TAU);
+  ctx.fill();
+
   ctx.save();
-  ctx.translate(0, hy + (moving ? -hopAmt * Rv * 0.025 + Math.sin(runPhase) * Rv * 0.012 : breathe * Rv * 0.012));
-  const headTilt = (moving ? Math.sin(runPhase) * 0.05 : breathe * 0.02) - atkK * 0.07 * p.atkDir;
+  ctx.translate(0, hy + (moving ? -hopAmt * Rv * 0.022 + Math.sin(runPhase) * Rv * 0.01 : breathe * Rv * 0.012));
+  const headTilt = (moving ? Math.sin(runPhase) * 0.042 : breathe * 0.018) - atkK * 0.06 * p.atkDir;
   ctx.rotate(headTilt);
   drawHead(ctx, LOOK, hr);
   ctx.restore();
@@ -293,13 +352,13 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   if ((buffs.fury ?? 0) > 0) {
     for (let i = 0; i < 4; i++) {
       const a = time * 9 + i * 1.57;
-      drawGlow(ctx, Math.cos(a) * Rv * 0.85, Math.sin(a) * Rv * 0.7 - Rv * 0.2, Rv * 0.5, i % 2 ? EMBER : BLOOD, 0.55);
+      drawGlow(ctx, Math.cos(a) * Rv * 0.85, Math.sin(a) * Rv * 0.7 - Rv * 0.2, Rv * 0.48, i % 2 ? EMBER : BLOOD, 0.52);
     }
   }
   if ((buffs.haste ?? 0) > 0) {
     const sway = Math.sin(time * 14) * Rv * 0.14;
-    ctx.strokeStyle = withAlpha(CYAN, 0.6);
-    ctx.lineWidth = Rv * 0.1;
+    ctx.strokeStyle = withAlpha(CYAN, 0.58);
+    ctx.lineWidth = Rv * 0.085;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-Rv * 0.45, Rv * 0.5);
@@ -309,29 +368,48 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     ctx.stroke();
   }
   if ((buffs.lifesteal ?? 0) > 0) {
-    drawGlow(ctx, 0, Rv * 0.4, Rv * 0.95, BLOOD, 0.35 + Math.sin(time * 6) * 0.1);
+    drawGlow(ctx, 0, Rv * 0.4, Rv * 0.92, BLOOD, 0.34 + Math.sin(time * 6) * 0.08);
   }
   if ((buffs.phoenix ?? 0) > 0) {
-    ctx.strokeStyle = withAlpha(GOLD, 0.75 + Math.sin(time * 5) * 0.15);
-    ctx.lineWidth = Math.max(1.6, Rv * 0.06);
+    ctx.strokeStyle = withAlpha(GOLD, 0.78 + Math.sin(time * 5) * 0.15);
+    ctx.lineWidth = Math.max(1.4, Rv * 0.052);
     ctx.beginPath();
-    ctx.ellipse(0, Rv * 0.15, Rv * 1.2, Rv * 0.5, time * 1.4, 0, TAU);
+    ctx.ellipse(0, Rv * 0.15, Rv * 1.22, Rv * 0.48, time * 1.4, 0, TAU);
     ctx.stroke();
   }
   if (stealth) {
-    drawGlow(ctx, 0, Rv * 0.1, Rv * 1.25, VIOLET, 0.3);
+    drawGlow(ctx, 0, Rv * 0.1, Rv * 1.25, VIOLET, 0.28);
   }
   ctx.restore();
 
-  // ── Weapon (aim/swing separate from body facing) ─────────────────────────
+  // ── Weapon (aim/swing separate from body facing, progressively grander) ───
   const giant = (buffs.giantBlade ?? 0) > 0;
-  const idleSway = p.atk === 'idle' ? Math.sin(time * 2.8 + tier) * 0.035 : 0;
+  const idleSway = p.atk === 'idle' ? Math.sin(time * 2.6 + tier) * 0.032 : 0;
+  const handX = Rv * 0.65;
+  const handY = Rv * 0.18;
   ctx.save();
-  ctx.translate(Rv * 0.66, Rv * 0.16);
+  ctx.translate(handX, handY);
   ctx.rotate(aimDelta + swing + idleSway);
-  const wScale = giant ? 1.18 : 1;
+  const wScale = tierWeaponBoost(tier) * (giant ? 1.18 : 1);
   ctx.scale(wScale, wScale);
-  drawWeapon(ctx, evo.weapon, Rv, evo.primary, evo.gem, 0.45 + (tier / 12) * 0.55, time);
+  drawWeapon(ctx, evo.weapon, Rv, primary, gem, 0.38 + (tier / 11) * 0.62, time, secondary);
+  // Gauntlet / hand cuff clasping the hilt so weapon reads firmly anchored.
+  const gripCol = evo.shape === 'holyKnight' || evo.shape === 'knight' || evo.shape === 'god'
+    ? mixHex(GOLD, WHITE, 0.26)
+    : evo.shape === 'reaper' || evo.shape === 'assassin'
+    ? mixHex(secondary, primary, 0.25)
+    : lighten(primary, 0.18);
+  ctx.fillStyle = gripCol;
+  ctx.beginPath();
+  ctx.ellipse(0, -Rv * 0.03, Rv * 0.125, Rv * 0.11, 0, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = lineColor(secondary, primary, 0.88);
+  ctx.lineWidth = refinedLineWidth(Rv, 0.028);
+  ctx.stroke();
+  ctx.fillStyle = withAlpha(WHITE, 0.42);
+  ctx.beginPath();
+  ctx.ellipse(-Rv * 0.035, -Rv * 0.065, Rv * 0.055, Rv * 0.03, -0.4, 0, TAU);
+  ctx.fill();
   ctx.restore();
 
   // ── Shield / invulnerability / frost ──────────────────────────────────────
@@ -340,16 +418,24 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const pulse = 0.5 + 0.5 * Math.sin(time * (bubble ? 6 : 12));
-    ctx.strokeStyle = withAlpha(bubble ? CYAN : WHITE, (bubble ? 0.75 : 0.4) + pulse * 0.2);
-    ctx.lineWidth = bubble ? Rv * 0.09 : Rv * 0.05;
-    ctx.beginPath();
-    ctx.arc(0, Rv * 0.02, Rv * 1.42, 0, TAU);
-    ctx.stroke();
+    const sR = Rv * 1.44;
     if (bubble) {
-      ctx.fillStyle = withAlpha(CYAN, 0.08 + pulse * 0.05);
+      const bGrad = cachedRadialGradient(ctx, 'shield-bubble', -sR * 0.25, -sR * 0.25, sR * 0.1, 0, 0, sR, [
+        [0, withAlpha(WHITE, 0.18)],
+        [0.65, withAlpha(CYAN, 0.06)],
+        [1, withAlpha(CYAN, 0.26 + pulse * 0.08)],
+      ]);
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.arc(0, Rv * 0.02, sR, 0, TAU);
       ctx.fill();
-      drawGlow(ctx, 0, Rv * 0.02, Rv * 1.45, CYAN, 0.28);
+      drawGlow(ctx, 0, Rv * 0.02, sR * 1.04, CYAN, 0.24);
     }
+    ctx.strokeStyle = withAlpha(bubble ? CYAN : WHITE, (bubble ? 0.68 : 0.36) + pulse * 0.18);
+    ctx.lineWidth = bubble ? Math.max(1.8, Rv * 0.048) : Math.max(1.2, Rv * 0.032);
+    ctx.beginPath();
+    ctx.arc(0, Rv * 0.02, sR, 0, TAU);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -357,7 +443,7 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     ctx.strokeStyle = withAlpha(ICE, 0.8);
-    ctx.lineWidth = Math.max(1.4, Rv * 0.045);
+    ctx.lineWidth = Math.max(1.3, Rv * 0.038);
     for (let i = 0; i < 3; i++) {
       const a = time * 0.9 + (i * TAU) / 3;
       const fx = Math.cos(a) * Rv * 1.1;
@@ -373,33 +459,42 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     ctx.restore();
   }
 
-  // ── Flashes: hit (white + red rim) and evolve (bright pop) ────────────────
+  // ── Hit flash: crisp translucent rim + brief white highlight (keeps silhouette readable) ─
   if (p.hit) {
     ctx.save();
+    chibiPath(ctx, Rv * 1.01);
+    ctx.strokeStyle = withAlpha(BLOOD, 0.92);
+    ctx.lineWidth = Math.max(2.4, Rv * 0.09);
+    ctx.stroke();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = withAlpha(BLOOD, 0.3);
-    chibiPath(ctx, Rv * 1.04);
-    ctx.fill();
-    ctx.fillStyle = withAlpha(WHITE, 0.8);
-    chibiPath(ctx, Rv);
+    ctx.fillStyle = withAlpha(WHITE, 0.48);
+    chibiPath(ctx, Rv * 0.96);
     ctx.fill();
     ctx.restore();
   }
+
+  // ── Evolve pop flash & shockwave flare ────────────────────────────────────
   if (evolveFlash > 0.01) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.fillStyle = withAlpha(WHITE, evolveFlash * 0.85);
+    ctx.fillStyle = withAlpha(WHITE, evolveFlash * 0.62);
     chibiPath(ctx, Rv);
     ctx.fill();
-    // Expanding bloom ring around the popping body.
-    if (evolveFlash > 0.3) {
-      const k = 1 - evolveFlash / 0.9;
-      drawGlow(ctx, 0, -Rv * 0.05, Rv * (1.8 + k * 1.4), tier >= 10 ? evo.gem : evo.primary, evolveFlash * 0.55);
-      ctx.strokeStyle = withAlpha(WHITE, evolveFlash * 0.7);
-      ctx.lineWidth = Math.max(2, Rv * 0.08);
+    if (evolveFlash > 0.22) {
+      const k = 1 - evolveFlash / 0.92;
+      drawGlow(ctx, 0, -Rv * 0.05, Rv * (1.9 + k * 1.7), tier >= 10 ? gem : primary, evolveFlash * 0.58);
+      ctx.strokeStyle = withAlpha(WHITE, evolveFlash * 0.78);
+      ctx.lineWidth = Math.max(1.8, Rv * 0.055);
       ctx.beginPath();
-      ctx.arc(0, -Rv * 0.05, Rv * (1.2 + k * 1.6), 0, TAU);
+      ctx.arc(0, -Rv * 0.05, Rv * (1.25 + k * 1.8), 0, TAU);
       ctx.stroke();
+      // Rotating radiant star flare during peak evolve moment.
+      ctx.strokeStyle = withAlpha(trail, evolveFlash * 0.55);
+      ctx.lineWidth = Math.max(1.2, Rv * 0.032);
+      ctx.beginPath();
+      starPath(ctx, 0, -Rv * 0.08, 4, Rv * (2.2 + k * 1.2), Rv * 0.25, time * 2.4);
+      ctx.stroke();
+      drawTwinkle(ctx, 0, -Rv * 0.08, Rv * 1.1 * evolveFlash, WHITE, evolveFlash * 0.85, time * 1.8);
     }
     ctx.restore();
   }

@@ -2,6 +2,7 @@ import { RESULTS_DURATION } from '../shared/balance';
 import { MODE_LABELS } from '../shared/constants';
 import { getEvolution } from '../shared/evolution';
 import type { GameMode, MatchResult } from '../shared/types';
+import { drawChibiIcon } from '../render/chibiIcon';
 import type { ToastKind } from './LobbyScreen';
 import { button, el, setText, show, svgIcon } from './dom';
 
@@ -364,7 +365,10 @@ export class ResultsOverlay {
       crown.appendChild(el('span', 'podium-rank-num', `#${r.rank}`));
       col.appendChild(crown);
       const orb = el('div', 'podium-orb');
-      orb.appendChild(el('i', 'podium-orb-core'));
+      const orbCanvas = el('canvas', 'podium-orb-canvas');
+      orbCanvas.setAttribute('aria-hidden', 'true');
+      orb.appendChild(orbCanvas);
+      drawChibiIcon(orbCanvas, r.topTier, 52, { accent: r.color, facing: 0.3, portrait: true });
       col.appendChild(orb);
       col.appendChild(el('div', 'podium-name', r.name));
       col.appendChild(el('div', 'podium-meta', `${r.kills} kill · Cấp ${r.topTier + 1}`));

@@ -1,4 +1,5 @@
 import type { EvolutionTier } from '../shared/evolution';
+import { INK, WHITE, darken, lighten, mixHex, withAlpha } from './palette';
 import { TAU } from './RenderUtils';
 
 export type Mood = 'calm' | 'happy' | 'attack' | 'surprised' | 'excited';
@@ -6,7 +7,7 @@ export type Mood = 'calm' | 'happy' | 'attack' | 'surprised' | 'excited';
 /** Per-frame render state shared by the head/body/accent drawers. */
 export interface Look {
   tier: number;
-  /** Scaled visual radius (already includes pop/evolve animation). */
+  /** Scaled visual radius (already includes pop/evolve animation and visual tier grandeur). */
   R: number;
   time: number;
   evo: EvolutionTier;
@@ -30,6 +31,86 @@ export interface Look {
   hr: number;
 }
 
+/**
+ * Purely visual progressive grandeur boost applied on top of `evolution.scale`
+ * so each tier up feels noticeably bigger and more imposing (collision hitboxes stay untouched).
+ */
+export function tierVisualBoost(tier: number): number {
+  const t = Math.max(0, Math.min(11, Math.floor(tier)));
+  return 1 + t * 0.018;
+}
+
+/** Subtle weapon grandeur multiplier that grows smoothly from tier 1 → tier 12. */
+export function tierWeaponBoost(tier: number): number {
+  const t = Math.max(0, Math.min(11, Math.floor(tier)));
+  return 0.94 + t * 0.022;
+}
+
+/** Harmonious colored dark lineart instead of harsh thick pure-black cartoon ink. */
+export function lineColor(secondary: string, primary: string, alpha = 0.88): string {
+  const base = mixHex(INK, darken(secondary, 0.32), 0.55);
+  return withAlpha(mixHex(base, primary, 0.08), alpha);
+}
+
+/** Crisp scaled line width that stays refined even on huge Tier 12 forms. */
+export function refinedLineWidth(R: number, ratio = 0.036, min = 1.15, max = 3.2): number {
+  return Math.max(min, Math.min(max, R * ratio));
+}
+
+/** Apply refined colored stroke to the current path. */
+export function strokeRefined(
+  ctx: CanvasRenderingContext2D,
+  secondary: string,
+  primary: string,
+  R: number,
+  ratio = 0.036,
+  alpha = 0.86,
+): void {
+  ctx.strokeStyle = lineColor(secondary, primary, alpha);
+  ctx.lineWidth = refinedLineWidth(R, ratio);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+/** Subtle rim highlight stroke (top-left key light / bottom-right bounce). */
+export function strokeRim(
+  ctx: CanvasRenderingContext2D,
+  color: string,
+  R: number,
+  ratio = 0.022,
+  alpha = 0.55,
+): void {
+  ctx.strokeStyle = withAlpha(lighten(color, 0.45), alpha);
+  ctx.lineWidth = Math.max(0.8, Math.min(2.2, R * ratio));
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.stroke();
+}
+
+/** Subtle specular glint sweep for gems, shields, and polished armor plates. */
+export function drawSpecularArc(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  startAngle: number,
+  endAngle: number,
+  width: number,
+  alpha = 0.5,
+  color = WHITE,
+): void {
+  ctx.save();
+  ctx.strokeStyle = withAlpha(color, alpha);
+  ctx.lineWidth = Math.max(0.9, width);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, Math.max(0.5, rx), Math.max(0.5, ry), 0, startAngle, endAngle);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /** Adds a 4/5/8-point star to the current path (no allocations). */
 export function starPath(
   ctx: CanvasRenderingContext2D,
@@ -46,6 +127,23 @@ export function starPath(
     ctx.lineTo(cx + Math.cos(a1) * outer, cy + Math.sin(a1) * outer);
   }
   ctx.closePath();
+}
+
+/** Adds a sharp faceted sparkle cross (delicate anime star glint). */
+export function drawTwinkle(
+  ctx: CanvasRenderingContext2D,
+  cx: number, cy: number,
+  size: number,
+  color: string,
+  alpha = 0.85,
+  rot = 0,
+): void {
+  ctx.save();
+  ctx.fillStyle = withAlpha(color, alpha);
+  ctx.beginPath();
+  starPath(ctx, cx, cy, 4, size, size * 0.18, rot);
+  ctx.fill();
+  ctx.restore();
 }
 
 /** Adds a chubby heart to the current path. */

@@ -3,7 +3,7 @@
 > Luôn đọc file này đầu tiên khi tiếp tục phiên làm việc. Cập nhật sau mỗi giai đoạn.
 
 ## Trạng thái tổng
-- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** — đã hoàn tất đợt **nâng cấp nhân vật chibi 12 dạng tiến hóa + hoạt ảnh + scale/camera theo cấp** (source + docs + test), đã commit/push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/. (Các đợt trước đã xong: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy, EXP tiêu hao / tách thân–vũ khí / mobile tự xoay ngang.)
+- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** — đã hoàn tất đợt **makeover toàn bộ giao diện + nhân vật + đấu trường sang phong cách hoạt hình 2D / chibi anime (Ink Arcade)**: lineart màu tối hài hòa + điểm sáng specular/twinkle, menu là sân đấu sống (`MenuBackdrop`), 12 dạng chibi vẽ procedural, HUD/lobby/overlay arcade viền mực; đã commit/push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/. (Các đợt trước đã xong: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy, EXP tiêu hao / tách thân–vũ khí / mobile tự xoay ngang, chibi 12 dạng + hoạt ảnh.)
 - Typecheck: **PASS** (`npm run typecheck`).
 - Build: **PASS** (`npm run build` → `dist/`, `base: './'`).
 - Smoke tests (Playwright headless Chromium):
@@ -117,6 +117,33 @@
 - `npm run typecheck` PASS; `npm run build` PASS.
 - Smoke: `evolve` **19/19 PASS**, `solo` **12/12 PASS**, `mobile` **25/25 PASS**, `p2p` **15/15 PASS** (tổng **71/71**).
 - Gallery ảnh: 12/12 dạng settled đúng scale/HP/zoom/tên HUD; pop-frame tier 2/4/12; slash tier 1/8/12; dash tier 12; jump gộp + settle; mobile ngang + dọc tự xoay; 0 console error/warning.
+
+## Đợt makeover 2D cartoon — Ink Arcade (đã hoàn tất)
+
+Mục tiêu: thay giao diện glassmorphism / dashboard SaaS (gradient tím-xanh, `backdrop-filter`, panel 22px, nút gradient) bằng game 2D thật sự — hoạt hình chibi đầu to, viền mực, màu phẳng rực rỡ, panel arcade viền mực + bóng đổ cứng.
+
+### UI & CSS (`src/ui/`, `src/styles/`)
+- `base.css`: token mới `--ink`/`--ink-soft`/`--panel-bg`/`--panel-alt`/`--shadow-hard`/`--bevel`; panel nền đặc viền mực 3px + bóng đổ cứng; nút arcade bevel (vàng `#ffc83d` chính, xanh `#2a72c9` phụ, đỏ `#e2334f` nguy hiểm, cam `#ff8f3f` mời phòng); input rãnh chìm; **không** `backdrop-filter`/`filter: blur` trong `src/styles/`; vẫn hỗ trợ `:root[data-style='pastel']` qua token.
+- `menu.css` + `MenuScreen.ts`: bố cục game-home 3 cột (hero + hồ sơ chiến binh có preview chibi vẽ thật 128px + chọn màu thân/hào quang; sân khấu giữa; bảng chơi phải) + dải tiến hóa 12 dạng dưới; vừa khít 1280×720 không cuộn; 1 cột ≤ 920px.
+- `hud.css` + `Hud.ts`: HUD arcade viền mực, chân dung chibi (`hud-portrait-tier`), thanh HP/XP/EXP có khung, chip combo chém, `.hud-goal` pill nhỏ; `.toast-stack` trong trận `top: calc(176px + var(--safe-t))`, mobile dọc `190px`, landscape `112px` để không đè `.hud-center`.
+- `lobby.css` + `LobbyScreen.ts`: lobby dùng `MenuBackdrop('lobby')` + avatar chibi nhuộm màu người chơi (`drawChibiIcon` `tint`), toast neo đáy-trái trên desktop; `overlays.css` + `Overlays.ts`: pause/death/results/hostLeft viền mực, bục kết quả có orb chibi; `touch.css`/`responsive.css`: nút cảm ứng arcade, joystick, cooldown dash.
+- Chữ HUD dùng font hệ thống hỗ trợ tiếng Việt; mọi selector/smoke contract cũ giữ nguyên.
+
+### Render (`src/render/`)
+- `palette.ts`: bảng màu Dark Neon Fantasy + `INK`/`STONE`/`WHITE`/`lineColor` (mix `INK` + màu phụ tối 32%) cho lineart màu tối hài hòa.
+- `chibiShared.ts`/`chibiHead.ts`/`chibiBody.ts`: helper chibi đầu to (mắt long lanh nhiều lớp, chớp mắt, con ngươi nhìn theo hướng ngắm, má hồng, miệng biểu cảm, lông mày), phụ kiện theo `shape`/`traits` (tai, sừng, mũ, cánh, đuôi, áo choàng, giáp), `tierVisualBoost`/`tierWeaponBoost`, `lineColor`/`refinedLineWidth`/`strokeRefined`/`strokeRim`, `drawSpecularArc`, `starPath`/`drawTwinkle`, cache path/gradient.
+- `drawPlayer.ts`: `CHARACTER_RENDER_SCALE = 2` (chỉ nhân bán kính vẽ, giữ nguyên collision/cân bằng/camera); layer ground aura → shadow → afterimage → thân → phụ kiện → đầu/mặt → chi tiết trước → buff aura → vũ khí → hit flash cel (đỏ 0.88 + trắng 0.84, không additive) → evolve flash + twinkle.
+- `drawWeapon.ts`: 12 loại vũ khí với lineart `lineColor`/`refinedLineWidth`, lõi neon, specular/twinkle; slash arc 3 lớp có viền tối; afterimage.
+- `Arena.ts`: sàn gạch đá + rune khắc, bàn thờ trung tâm có vòng phép xoay, tường neon dày có gạch, trụ pha lê, đuốc; cache prerender theo theme.
+- `VfxSystem.ts`/`itemIcons.ts`/`MatchRenderer.ts`: particle pool giữ ngân sách (600 desktop / 250 mobile), chữ bay viền mực, XP orb/tinh thể có viền + halo, icon 20 item/buff có khung, hit flash cel.
+- `MenuBackdrop.ts` (mới): backdrop động dùng chung menu/lobby — arena + bàn thờ + trụ + tinh thể XP + 3 chibi biểu diễn vung vũ khí (Imp trái, Holy Knight phải, quán quân giữa sân mặc định Tier 12 Neon God, đổi qua `setFeaturedTier`), tôn trọng `prefers-reduced-motion`.
+- `chibiIcon.ts` (mới): `drawChibiIcon(canvas, tier, sizeCss, { accent, aura, facing, portrait, tint })` cho dải 12 dạng, preview hồ sơ, portrait HUD, avatar lobby, orb kết quả.
+
+### Kiểm chứng đợt makeover
+- `npm run typecheck` PASS; `npm run build` PASS (109 modules; bundle `index-Ig4Pe7op.js` / `index-C9VXMXL3.css`).
+- `node tests/smoke.mjs all` → **71/71 PASS, 0 failed** (solo 12/12, mobile 25/25, evolve 19/19, p2p 15/15; `tests/smoke.mjs` được gia cố retry join P2P + retry `grantXp` sau `clearBots`/`clearPickups`).
+- Ảnh chụp Playwright (`test-results/`): menu 1280×720 + HiDPI 1920×1080, lobby (avatar chibi nhuộm màu), gameplay (sàn gạch/rune/chibi cyan + slash arc), pause, death, results, 12 dạng tiến hóa, mobile dọc/ngang; live-check trước deploy xác nhận bản cũ còn trên `gh-pages`.
+- Lưu ý vận hành: Vite dev HMR reload trang khi có file trong `src/` đổi giữa lúc smoke chạy → không sửa `src/` khi đang test.
 
 ## Việc tiếp theo
 1. ~~Khởi tạo git repo, commit, tạo repo GitHub `kimquan2005-a11y/evowars-neon-arena`, push `main`.~~ (xong)

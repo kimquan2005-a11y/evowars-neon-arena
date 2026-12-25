@@ -1,4 +1,4 @@
-/* ── Mobile touch controls: joystick left, attack/dash right ────────────────── */
+/* ── Mobile touch controls: inked arcade joystick + chunky action buttons ──── */
 
 .touch-controls {
   position: absolute;
@@ -29,8 +29,8 @@
   margin-left: -52px;
   margin-bottom: -52px;
   border-radius: 50%;
-  border: 1px dashed rgba(62, 242, 255, 0.2);
-  box-shadow: inset 0 0 24px rgba(62, 242, 255, 0.04);
+  border: 3px dashed rgba(62, 242, 255, 0.42);
+  background: rgba(10, 7, 22, 0.35);
   pointer-events: none;
   transition: opacity 0.15s ease;
 }
@@ -46,9 +46,9 @@
   margin-left: -64px;
   margin-top: -64px;
   border-radius: 50%;
-  border: 2px solid rgba(62, 242, 255, 0.36);
-  background: radial-gradient(circle, rgba(62, 242, 255, 0.09), rgba(7, 6, 15, 0.36) 70%);
-  box-shadow: 0 0 26px rgba(62, 242, 255, 0.18), inset 0 0 22px rgba(62, 242, 255, 0.09);
+  border: 3px solid var(--ink);
+  background: radial-gradient(circle, rgba(62, 242, 255, 0.16), rgba(10, 7, 22, 0.62) 72%);
+  box-shadow: 0 5px 0 rgba(4, 3, 10, 0.72), 0 0 0 3px rgba(62, 242, 255, 0.45), inset 0 0 22px rgba(62, 242, 255, 0.12);
   opacity: 0;
   transform: scale(0.86);
   transition: opacity 0.12s ease, transform 0.12s ease;
@@ -68,9 +68,9 @@
   width: 54px;
   height: 54px;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.58);
-  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.96), var(--cyan) 42%, rgba(62, 242, 255, 0.35) 74%, rgba(5, 4, 16, 0.45) 100%);
-  box-shadow: 0 0 18px rgba(62, 242, 255, 0.68), 0 0 38px rgba(62, 242, 255, 0.28);
+  border: 3px solid var(--ink);
+  background: radial-gradient(circle at 35% 30%, #ffffff 0 16%, #3ef2ff 48%, #179db8 100%);
+  box-shadow: 0 4px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, 0.55);
   transform: translate(-50%, -50%);
   pointer-events: none;
   will-change: transform;
@@ -97,9 +97,9 @@
   gap: 2px;
   padding: 0;
   border-radius: 50%;
-  border: 2px solid rgba(62, 242, 255, 0.7);
-  background: radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.2), rgba(8, 32, 48, 0.78) 58%, rgba(5, 8, 18, 0.92) 100%);
-  color: #d5fbff;
+  border: 3px solid var(--ink);
+  background: #2a72c9;
+  color: #ffffff;
   font-family: inherit;
   cursor: pointer;
   pointer-events: auto;
@@ -107,9 +107,8 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-tap-highlight-color: transparent;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 18px rgba(62, 242, 255, 0.25),
-    inset 0 0 16px rgba(62, 242, 255, 0.12);
-  transition: transform 0.1s ease, box-shadow 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+  box-shadow: 0 5px 0 var(--ink), inset 0 4px 0 rgba(255, 255, 255, 0.32), inset 0 -6px 0 rgba(0, 0, 0, 0.26);
+  transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.14s ease, opacity 0.14s ease;
 }
 
 .touch-btn > svg,
@@ -121,39 +120,44 @@
 .touch-btn svg {
   width: 34px;
   height: 34px;
-  filter: drop-shadow(0 0 6px currentColor);
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
 }
 
 .touch-btn-label {
   font-size: 10px;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.08em;
   line-height: 1;
+  text-shadow: 0 1.5px 0 var(--ink);
 }
 
 .touch-attack {
   width: 92px;
   height: 92px;
-  border-color: rgba(255, 62, 165, 0.72);
-  color: #ffd3ec;
-  background: radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.2), rgba(60, 10, 40, 0.75) 58%, rgba(10, 5, 18, 0.92) 100%);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45), 0 0 22px rgba(255, 62, 165, 0.28),
-    inset 0 0 20px rgba(255, 62, 165, 0.14);
+  background: #ff3ea5;
+  color: #ffffff;
+  box-shadow: 0 6px 0 var(--ink), inset 0 4px 0 rgba(255, 255, 255, 0.38), inset 0 -7px 0 #b4175f;
+}
+
+.touch-attack svg {
+  width: 36px;
+  height: 36px;
 }
 
 .touch-attack.is-held,
 .touch-attack:active {
-  transform: scale(0.92);
-  border-color: #ff8ac8;
-  box-shadow: 0 0 32px rgba(255, 62, 165, 0.55), inset 0 0 24px rgba(255, 62, 165, 0.25);
+  transform: translateY(4px) scale(0.95);
+  background: #ff65b8;
+  box-shadow: 0 2px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, 0.4), inset 0 -4px 0 #b4175f;
 }
 
 .touch-dash {
   width: 68px;
   height: 68px;
   margin-bottom: 26px;
-  border-color: rgba(62, 242, 255, 0.7);
-  color: #d5fbff;
+  background: #1fa9c9;
+  color: #ffffff;
+  box-shadow: 0 5px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, 0.36), inset 0 -5px 0 #0f6f88;
 }
 
 .touch-dash svg {
@@ -163,23 +167,28 @@
 
 .touch-dash.is-pressed,
 .touch-dash:active {
-  transform: scale(0.9);
+  transform: translateY(3px) scale(0.94);
+  box-shadow: 0 2px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 #0f6f88;
 }
 
 .touch-dash.is-ready {
-  border-color: var(--cyan);
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45), 0 0 26px rgba(62, 242, 255, 0.45),
-    inset 0 0 18px rgba(62, 242, 255, 0.2);
+  background: #3ef2ff;
+  color: #05202a;
+  box-shadow: 0 5px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, 0.55), inset 0 -5px 0 #1b9fb5;
+}
+
+.touch-dash.is-ready .touch-btn-label {
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.45);
 }
 
 /* Cooldown sweep: --cd goes 1 -> 0 as the dash recovers */
 .touch-dash::before {
   content: '';
   position: absolute;
-  inset: -2px;
+  inset: -3px;
   z-index: 0;
   border-radius: 50%;
-  background: conic-gradient(rgba(5, 4, 13, 0.8) calc(var(--cd, 0) * 1turn), transparent 0);
+  background: conic-gradient(rgba(5, 4, 13, 0.78) calc(var(--cd, 0) * 1turn), transparent 0);
   pointer-events: none;
   transition: opacity 0.12s ease;
 }
@@ -189,11 +198,11 @@
 }
 
 .touch-dash:not(.is-ready) .touch-btn-label {
-  opacity: 0.35;
+  opacity: 0.4;
 }
 
 .touch-dash:not(.is-ready) svg {
-  opacity: 0.3;
+  opacity: 0.35;
 }
 
 .touch-cd-text {
@@ -206,7 +215,7 @@
   font-weight: 900;
   line-height: 1;
   color: #ffffff;
-  text-shadow: 0 0 8px rgba(62, 242, 255, 0.85);
+  text-shadow: 0 2px 0 var(--ink), 0 0 8px rgba(62, 242, 255, 0.8);
   pointer-events: none;
   font-variant-numeric: tabular-nums;
 }
@@ -223,18 +232,20 @@
   z-index: 1;
   transform: translateX(-50%);
   font-size: 7.5px;
-  font-weight: 800;
+  font-weight: 900;
   letter-spacing: 0.03em;
   line-height: 1;
-  color: #ffd166;
+  color: #ffe9a8;
+  text-shadow: 0 1px 0 var(--ink);
   white-space: nowrap;
   pointer-events: none;
 }
 
 .touch-dash.is-no-exp {
-  opacity: 0.45;
-  filter: grayscale(0.85);
-  border-color: rgba(140, 150, 170, 0.55);
+  opacity: 0.5;
+  filter: grayscale(0.8);
+  background: #4a4f66;
+  box-shadow: 0 5px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, 0.2), inset 0 -5px 0 #2c3042;
 }
 
 .touch-dash.is-no-exp .touch-cost-text {
@@ -242,12 +253,13 @@
 }
 
 .touch-dash.is-sprinting {
-  border-color: var(--ember);
-  box-shadow: 0 0 28px rgba(255, 179, 71, 0.55), inset 0 0 20px rgba(255, 179, 71, 0.22);
+  background: #ffb347;
+  color: #2a1400;
+  box-shadow: 0 5px 0 var(--ink), inset 0 3px 0 rgba(255, 255, 255, 0.5), inset 0 -5px 0 #c47a1e;
 }
 
 .touch-dash.is-denied {
-  border-color: #ff3b5c;
+  background: #ff3b5c;
   animation: dash-deny-shake 0.15s linear;
 }
 

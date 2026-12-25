@@ -9,6 +9,7 @@ Game web 2D top-down multiplayer (lấy cảm hứng EvoWars.io): bạn điều 
 ## Tính năng nổi bật
 
 - **12 cấp tiến hóa chibi procedural** (Imp → Neon God): Imp, Cat Spirit, Bunny Warrior, Chibi Knight, Shadow Assassin, Chibi Samurai, Cloud Sage, Holy Knight, Chibi Reaper, Baby Dragon, Phoenix Angel, Neon God — đầu to chibi mắt long lanh biết chớp/nhìn theo hướng ngắm, mỗi cấp đổi silhouette (tai mèo, tai thỏ, giáp hiệp sĩ, mũ samurai, mũ phù thủy, hào quang, lưỡi hái, sừng + cánh rồng, cánh lửa phượng hoàng, tinh vân + hố đen mini), vũ khí riêng (gậy phép, lửa hồ ly, kiếm, kiếm hiệp sĩ, song đao, katana, trượng pha lê, thánh kiếm, lưỡi hái, nanh rồng, kích phượng hoàng, vũ khí vũ trụ) và màu chủ đạo riêng; kích thước 1.0× → 2.2×, tầm chém 78 → 222 px, cung quét 110° → 180°, HP 100 → 860, damage 12 → 148, cooldown chém 0.44 → 0.35 s, dash CD 1.60 → 1.05 s, camera zoom mượt 1.0 → 0.82 (hệ số).
+- **Giao diện game 2D cartoon (Ink Arcade)**: thay bộ khung glassmorphism bằng phong cách hoạt hình 2D với lineart màu tối hài hòa + điểm sáng specular/twinkle — menu chính là **sân đấu sống** vẽ procedural (`MenuBackdrop`: nền arena, bàn thờ rune, trụ pha lê, 3 chibi biểu diễn vung vũ khí — Imp bên trái, Holy Knight bên phải, **quán quân nổi bật giữa sân** mặc định **Neon God** cấp 12, bấm bất kỳ dạng nào ở dải tiến hóa để đổi quán quân; tinh thể XP bay), logo game, thẻ hồ sơ chiến binh có chibi vẽ thật + chọn màu thân/hào quang, nút arcade **CHƠI NGAY / TẠO PHÒNG / VÀO PHÒNG**, dải **12 dạng tiến hóa** vẽ chibi (`chibiIcon`). Panel nền đặc + viền mực + bóng đổ cứng, nút bevel nổi, HUD có chân dung chibi theo cấp; lobby có cùng backdrop + avatar chibi nhuộm màu người chơi; bục kết quả có orb chibi. Không `backdrop-filter`, không gradient tím-xanh kiểu SaaS.
 - **Hoạt ảnh nhân vật**: thở nhẹ khi đứng, nhún/nghiêng khi chạy, chém theo nhịp windup → quét → recovery, dash squash & stretch + afterimage mờ dần, hit flash trắng/đỏ + rung nhẹ, tiến hóa co năng lượng → bung + sóng xung kích + flash; nhảy nhiều cấp cùng lúc gộp thành **một** lần tiến hóa (`merged`) với hiệu ứng lớn hơn và đi thẳng tới cấp cao nhất.
 - **EXP tiêu hao cho Lướt/Tăng tốc**: thanh EXP vàng cam dưới HP (`EXP: x/y`, tối đa `100 + cấp*30`), khởi đầu 40 EXP. **Lướt tốn 25 EXP** (cần ≥ 10 EXP, thiếu thì từ chối + nhấp nháy đỏ "THIẾU EXP"); **giữ Tăng tốc** (+38% tốc chạy) tốn 18 EXP/giây và dừng ngay khi hết EXP. Hạ gục địch +40 EXP, mỗi đòn trúng +10 EXP, ăn buff +15 EXP; đầy EXP tự lên cấp (giữ phần dư, tăng max EXP +30, hồi thêm phần HP chênh + 15% max HP mới); chết reset EXP về 0 (không tụt cấp vì tiêu EXP).
 - **Chuyển động & tư thế tách biệt**: thân nhân vật luôn quay theo hướng chạy (hoặc hướng ngắm khi đứng yên), vũ khí + vệt chém quay theo hướng ngắm/vung kiếm độc lập; có thể vừa chạy vừa chém liên tục không khựng, có gia tốc mượt và đẩy tách nhân vật khi va chạm.
@@ -113,12 +114,12 @@ npm run deploy:gh-pages  # build + đẩy dist/ lên nhánh gh-pages bằng gh-p
 src/
 ├── main.ts        # composition root: khởi tạo game, nối UI/session/renderer/audio
 ├── core/          # logic thuần: simulation, RoomAuthority, Bot, prediction, Camera, collision, GameLoop
-├── render/        # Canvas 2D procedural: chibiShared/chibiHead/chibiBody, drawPlayer, drawWeapon, itemIcons, VfxSystem, Arena, MatchRenderer
+├── render/        # Canvas 2D procedural: chibiShared/chibiHead/chibiBody, drawPlayer, drawWeapon, itemIcons, VfxSystem, Arena, MatchRenderer, MenuBackdrop, chibiIcon
 ├── network/       # NetworkAdapter, RoomSession, protocol, PeerJS/Socket.io adapters, roomCode, ice
 ├── ui/            # MenuScreen, LobbyScreen, Hud, TouchControls, InputController, Overlays, settings
 ├── audio/         # AudioEngine (Web Audio synth SFX + BGM)
 ├── shared/        # evolution.ts (12 dạng chibi + hệ số scale/tầm/camera), balance.ts, items.ts (20 vật phẩm), types, constants, protocol, rng
-└── styles/        # CSS theo lớp: base, menu, lobby, hud, overlays, touch, responsive
+├── styles/        # CSS Ink Arcade theo lớp: base, menu, lobby, hud, overlays, touch, responsive
 server/            # (tùy chọn) Node + Socket.io authoritative server
 public/            # favicon.svg, manifest.webmanifest, sw.js (PWA)
 tests/             # smoke.mjs (Playwright: solo | mobile | evolve | p2p)

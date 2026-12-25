@@ -7,6 +7,8 @@ import type {
 } from '../shared/types';
 import type { SessionMode } from '../network/RoomSession';
 import type { ConnectionStatus } from '../network/NetworkAdapter';
+import { drawChibiIcon } from '../render/chibiIcon';
+import { MenuBackdrop } from '../render/MenuBackdrop';
 import { button, copyText, el, setText, show, svgIcon } from './dom';
 
 export type ToastKind = 'info' | 'success' | 'warn' | 'error';
@@ -40,6 +42,7 @@ const ICON_BACK = ['M18 7 L9 16 L18 25', 'M9 16 H27'];
 export class LobbyScreen {
   readonly root: HTMLDivElement;
   private readonly cb: LobbyCallbacks;
+  private readonly backdrop: MenuBackdrop;
 
   private lobby: LobbyState | null = null;
   private view: LobbyView | null = null;
@@ -87,12 +90,11 @@ export class LobbyScreen {
     this.root = el('div', 'lobby-screen screen hidden');
     this.root.id = 'lobby-screen';
 
-    const bg = el('div', 'lobby-bg');
-    bg.setAttribute('aria-hidden', 'true');
-    bg.appendChild(el('div', 'menu-blob blob-a'));
-    bg.appendChild(el('div', 'menu-blob blob-c'));
-    bg.appendChild(el('div', 'menu-grid'));
-    this.root.appendChild(bg);
+    this.backdrop = new MenuBackdrop('lobby');
+    this.root.appendChild(this.backdrop.canvas);
+    const scrim = el('div', 'lobby-scrim');
+    scrim.setAttribute('aria-hidden', 'true');
+    this.root.appendChild(scrim);
 
     const wrap = el('div', 'lobby-wrap');
 
@@ -494,7 +496,10 @@ export class LobbyScreen {
     li.style.setProperty('--a', p.aura);
 
     const avatar = el('div', 'player-avatar');
-    avatar.appendChild(el('i', 'player-avatar-core'));
+    const avatarCanvas = el('canvas', 'player-avatar-canvas');
+    avatarCanvas.setAttribute('aria-hidden', 'true');
+    avatar.appendChild(avatarCanvas);
+    drawChibiIcon(avatarCanvas, 0, 44, { accent: p.color, aura: p.aura, facing: 0.24, portrait: true, tint: true });
     li.appendChild(avatar);
 
     const info = el('div', 'player-info');
@@ -544,10 +549,13 @@ export class LobbyScreen {
   show(): void {
     show(this.root, true);
     this.lastPlayersSig = '';
+    this.backdrop.refreshTheme();
+    this.backdrop.start();
   }
 
   hide(): void {
     show(this.root, false);
+    this.backdrop.stop();
   }
 
   reset(): void {

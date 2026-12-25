@@ -1,37 +1,67 @@
 import { ARENA_RADIUS, PYLONS } from '../shared/constants';
 import { mulberry32 } from '../shared/rng';
 import {
-  BLOOD, CYAN, EMBER, ICE, MAGENTA, NIGHT, TOXIC, VIOLET, VOID, WHITE, withAlpha,
+  ABYSS, BLOOD, CYAN, DEEP, EMBER, GOLD, ICE, INK, MAGENTA, NIGHT, STONE, STONE_DARK, STONE_LIGHT,
+  TOXIC, VIOLET, VISUAL_STYLE, VOID, WHITE, darken, lighten, mixHex, withAlpha,
 } from './palette';
 import { arenaTone } from './palette';
 import { TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, fillPolygon, polygonPath } from './RenderUtils';
 
+// ── Static floor texture constants ──────────────────────────────────────────
+/** Offscreen floor texture size (square, one-time paint, cached per visual style). */
+const FLOOR_TEX = 2048;
+const WALL_OUTER = 66;
+const WORLD_EXTENT = ARENA_RADIUS + 80;
+const WORLD_MIN = -WORLD_EXTENT;
+const WORLD_SIZE = WORLD_EXTENT * 2;
+const TEX_SCALE = FLOOR_TEX / WORLD_SIZE;
+const TILE_W = 176;
+const TILE_H = 86;
+const DAIS_RADIUS = 505;
+const TORCH_COUNT = 8;
+
 // Hình tĩnh dùng lại mỗi frame (tránh cấp phát mảng trong vòng vẽ).
 const SIGIL_TRI: ReadonlyArray<readonly [number, number]> = [0, 1, 2].map((i) => {
   const a = (i / 3) * TAU - Math.PI / 2;
-  return [Math.cos(a) * 170, Math.sin(a) * 170] as const;
+  return [Math.cos(a) * 1, Math.sin(a) * 1] as const;
 });
-const SIGIL_DIAMOND: ReadonlyArray<readonly [number, number]> = [0, 1, 2, 3].map((i) => {
+const SIGIL_SQUARE: ReadonlyArray<readonly [number, number]> = [0, 1, 2, 3].map((i) => {
   const a = (i / 4) * TAU + Math.PI / 4;
-  return [Math.cos(a) * 250, Math.sin(a) * 250] as const;
+  return [Math.cos(a) * 1, Math.sin(a) * 1] as const;
 });
-const FLOOR_RINGS: readonly number[] = [300, 690, 1080, 1400];
 const EMBER_COLORS: readonly string[] = [EMBER, CYAN, VIOLET, MAGENTA];
 const SHARD_PTS: ReadonlyArray<readonly [number, number]> = [[0, -8], [5, 0], [0, 8], [-5, 0]];
+const TORCHES: ReadonlyArray<readonly [number, number]> = Array.from({ length: TORCH_COUNT }, (_, i) => {
+  const a = (i / TORCH_COUNT) * TAU + TAU / 16;
+  return [Math.cos(a) * (ARENA_RADIUS - 26), Math.sin(a) * (ARENA_RADIUS - 26)] as const;
+});
 const crystalPoly = new Map<number, Array<[number, number]>>();
 function crystalPoints(r: number): Array<[number, number]> {
   let pts = crystalPoly.get(r);
   if (pts) return pts;
   pts = [
-    [-r * 0.46, 10],
-    [-r * 0.28, -r * 0.5],
-    [-10, -r * 1.25],
-    [r * 0.36, -r * 0.42],
-    [r * 0.48, 12],
-    [0, r * 0.42],
+    [-r * 0.5, 12],
+    [-r * 0.34, -r * 0.5],
+    [-10, -r * 1.5],
+    [r * 0.38, -r * 0.46],
+    [r * 0.52, 14],
+    [0, r * 0.46],
   ];
   crystalPoly.set(r, pts);
   return pts;
+}
+const crystalSideL = new Map<number, Array<[number, number]>>();
+const crystalSideR = new Map<number, Array<[number, number]>>();
+function crystalSides(r: number): { l: Array<[number, number]>; r: Array<[number, number]> } {
+  let l = crystalSideL.get(r);
+  let rr = crystalSideR.get(r);
+  if (!l || !rr) {
+    l = [[-r * 0.82, 16], [-r * 0.7, -r * 0.22], [-r * 0.98, -r * 0.5], [-r * 0.42, 2]];
+    rr = [[r * 0.5, 18], [r * 0.78, -r * 0.24], [r * 0.92, -r * 0.62], [r * 0.28, 6]];
+    crystalSideL.set(r, l);
+    crystalSideR.set(r, rr);
+  }
+  return { l, r: rr };
 }
 
 interface Rune {
@@ -75,17 +105,22 @@ function crystalColor(i: number): string {
 function moteColor(i: number): string {
   return [WHITE, CYAN, VIOLET, ICE][i % 4]!;
 }
+function tileRuneColor(i: number): string {
+  return [CYAN, VIOLET, MAGENTA, GOLD][i % 4]!;
+}
 
 function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.beginPath();
   ctx.arc(x, y, r, 0, TAU);
 }
 
-/** Procedural Dark Neon Fantasy arena floor, boundary ring, shrinking zone and pylons. */
+/** Procedural Dark Neon Fantasy arena: stone-slab floor, rune dais, thick neon wall, crystal pylons. */
 export class ArenaRenderer {
   private readonly runes: Rune[] = [];
   private readonly crystals: Crystal[] = [];
   private readonly motes: Mote[] = [];
+  private floorCanvas: HTMLCanvasElement | null = null;
+  private floorStyle: string | null = null;
 
   constructor(seed = 0x5eed42) {
     const rng = mulberry32(seed);
@@ -99,15 +134,15 @@ export class ArenaRenderer {
     };
 
     let guard = 0;
-    while (this.runes.length < 34 && guard++ < 400) {
+    while (this.runes.length < 30 && guard++ < 500) {
       const a = rng() * TAU;
-      const r = 190 + Math.sqrt(rng()) * 1320;
+      const r = 580 + Math.sqrt(rng()) * 880;
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
-      if (nearPylon(x, y, 100)) continue;
+      if (nearPylon(x, y, 110)) continue;
       this.runes.push({
         x, y,
-        size: 15 + rng() * 20,
+        size: 16 + rng() * 18,
         rot: rng() * TAU,
         kind: Math.floor(rng() * 5),
         colorIdx: Math.floor(rng() * 5),
@@ -116,27 +151,27 @@ export class ArenaRenderer {
     }
 
     guard = 0;
-    while (this.crystals.length < 26 && guard++ < 300) {
+    while (this.crystals.length < 26 && guard++ < 400) {
       const a = rng() * TAU;
-      const r = 180 + Math.sqrt(rng()) * 1310;
+      const r = 610 + Math.sqrt(rng()) * 860;
       const x = Math.cos(a) * r;
       const y = Math.sin(a) * r;
-      if (nearPylon(x, y, 80)) continue;
+      if (nearPylon(x, y, 90)) continue;
       this.crystals.push({
         x, y,
-        size: 9 + rng() * 12,
+        size: 10 + rng() * 12,
         rot: rng() * TAU,
         colorIdx: Math.floor(rng() * 5),
       });
     }
 
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 130; i++) {
       const a = rng() * TAU;
       const r = Math.sqrt(rng()) * 1540;
       this.motes.push({
         x: Math.cos(a) * r,
         y: Math.sin(a) * r,
-        size: 1.1 + rng() * 2.1,
+        size: 1.4 + rng() * 2.4,
         phase: rng() * TAU,
         speed: 0.5 + rng() * 1.6,
         colorIdx: Math.floor(rng() * 4),
@@ -144,26 +179,401 @@ export class ArenaRenderer {
     }
   }
 
+  /** Drop the cached floor texture (call after switching the visual palette). */
+  invalidateCache(): void {
+    this.floorCanvas = null;
+    this.floorStyle = null;
+  }
+
+  private ensureFloor(): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    if (this.floorCanvas && this.floorStyle === VISUAL_STYLE) return this.floorCanvas;
+    const c = document.createElement('canvas');
+    c.width = FLOOR_TEX;
+    c.height = FLOOR_TEX;
+    const g = c.getContext('2d');
+    if (!g) return null;
+    this.paintFloor(g);
+    this.floorCanvas = c;
+    this.floorStyle = VISUAL_STYLE;
+    return c;
+  }
+
+  /** Paints the whole static arena floor into the offscreen texture (world units via transform). */
+  private paintFloor(g: CanvasRenderingContext2D): void {
+    const rng = mulberry32(0xc0ffee);
+    const R = ARENA_RADIUS;
+    g.save();
+    g.scale(TEX_SCALE, TEX_SCALE);
+    g.translate(-WORLD_MIN, -WORLD_MIN);
+
+    // Deep abyss outside the wall.
+    g.fillStyle = INK;
+    g.fillRect(WORLD_MIN, WORLD_MIN, WORLD_SIZE, WORLD_SIZE);
+
+    // ── 1. Stone slab floor (inside the wall) ─────────────────────────────────
+    g.save();
+    circle(g, 0, 0, R);
+    g.clip();
+    g.fillStyle = mixHex(INK, STONE_DARK, 0.35);
+    g.fillRect(-R - 20, -R - 20, R * 2 + 40, R * 2 + 40);
+
+    let row = 0;
+    for (let y = -R - TILE_H; y < R + TILE_H; y += TILE_H, row++) {
+      const offset = (row & 1) * (TILE_W * 0.5);
+      for (let x = -R - TILE_W; x < R + TILE_W; x += TILE_W) {
+        const bx = x + offset;
+        const cx = bx + TILE_W * 0.5;
+        const cy = y + TILE_H * 0.5;
+        const dist = Math.hypot(cx, cy);
+        if (dist > R + 100 || dist < DAIS_RADIUS - 40) continue;
+
+        const v = rng();
+        const warm = rng();
+        let base = mixHex(STONE_DARK, STONE, 0.28 + v * 0.72);
+        if (warm > 0.72) base = mixHex(base, VIOLET, 0.2);
+        else if (warm < 0.14) base = mixHex(base, CYAN, 0.1);
+        // Darken toward the rim for depth.
+        const rimK = Math.max(0, (dist - 1050) / 650);
+        base = mixHex(base, INK, rimK * 0.35);
+
+        const pad = 4;
+        const w = TILE_W - pad * 2;
+        const h = TILE_H - pad * 2;
+        g.fillStyle = base;
+        g.fillRect(bx + pad, y + pad, w, h);
+        // Chipped corner bevel (flat cartoon stone).
+        g.fillStyle = withAlpha(lighten(base, 0.22), 0.45);
+        g.fillRect(bx + pad + 5, y + pad + 4, w - 10, 5);
+        g.fillRect(bx + pad + 4, y + pad + 9, 5, h - 18);
+        g.fillStyle = withAlpha(darken(base, 0.55), 0.55);
+        g.fillRect(bx + pad + 5, y + pad + h - 10, w - 10, 6);
+        g.fillRect(bx + pad + w - 10, y + pad + 8, 6, h - 16);
+        // Hairline crack on some slabs.
+        if (rng() < 0.16) {
+          g.strokeStyle = withAlpha(INK, 0.55);
+          g.lineWidth = 2.6;
+          g.beginPath();
+          const sx = bx + pad + 20 + rng() * (w - 60);
+          const sy = y + pad + 12;
+          g.moveTo(sx, sy);
+          g.lineTo(sx + (rng() - 0.5) * 34, sy + h * 0.34);
+          g.lineTo(sx + (rng() - 0.5) * 48, sy + h * 0.7);
+          g.stroke();
+        }
+        // Carved glowing rune plate (static, baked into the texture).
+        if (rng() < 0.07 && dist > 600) {
+          const color = tileRuneColor(Math.floor(rng() * 4));
+          g.save();
+          g.translate(cx, cy);
+          g.rotate((Math.floor(rng() * 4) * Math.PI) / 2);
+          g.fillStyle = withAlpha(INK, 0.55);
+          g.beginPath();
+          g.moveTo(0, -20);
+          g.lineTo(22, 0);
+          g.lineTo(0, 20);
+          g.lineTo(-22, 0);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = withAlpha(lighten(base, 0.3), 0.5);
+          g.lineWidth = 2.4;
+          g.stroke();
+          g.strokeStyle = withAlpha(color, 0.82);
+          g.lineWidth = 3.4;
+          g.lineCap = 'round';
+          g.lineJoin = 'round';
+          g.shadowColor = color;
+          g.shadowBlur = 16;
+          this.drawGlyph(g, Math.floor(rng() * 5), 13);
+          g.shadowBlur = 0;
+          g.restore();
+        }
+      }
+    }
+
+    // Radial inlaid seams from the dais to the wall (lanes).
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + Math.PI / 8;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      g.strokeStyle = withAlpha(INK, 0.62);
+      g.lineWidth = 12;
+      g.beginPath();
+      g.moveTo(c * (DAIS_RADIUS - 10), s * (DAIS_RADIUS - 10));
+      g.lineTo(c * (R - 40), s * (R - 40));
+      g.stroke();
+      g.strokeStyle = withAlpha(i % 2 === 0 ? CYAN : VIOLET, 0.32);
+      g.lineWidth = 3.4;
+      g.beginPath();
+      g.moveTo(c * (DAIS_RADIUS + 12), s * (DAIS_RADIUS + 12));
+      g.lineTo(c * (R - 70), s * (R - 70));
+      g.stroke();
+      for (let k = 0; k < 4; k++) {
+        const rr = 760 + k * 220;
+        const nx = c * rr;
+        const ny = s * rr;
+        g.save();
+        g.translate(nx, ny);
+        g.rotate(a + Math.PI / 4);
+        g.fillStyle = withAlpha(INK, 0.8);
+        g.fillRect(-15, -15, 30, 30);
+        g.fillStyle = withAlpha(i % 2 === 0 ? CYAN : VIOLET, 0.55);
+        g.fillRect(-8, -8, 16, 16);
+        g.restore();
+      }
+    }
+
+    // Soft radial depth shading + warm center bounce inside the floor.
+    const shade = g.createRadialGradient(0, 0, 380, 0, 0, R);
+    shade.addColorStop(0, 'rgba(0,0,0,0)');
+    shade.addColorStop(0.62, 'rgba(5,3,18,0.16)');
+    shade.addColorStop(1, 'rgba(3,2,12,0.62)');
+    g.fillStyle = shade;
+    g.fillRect(-R, -R, R * 2, R * 2);
+
+    // Shadow cast by the outer wall lip.
+    circle(g, 0, 0, R);
+    g.strokeStyle = withAlpha(INK, 0.65);
+    g.lineWidth = 34;
+    g.stroke();
+    g.restore(); // arena clip
+
+    // ── 2. Central rune dais (big magic circle) ───────────────────────────────
+    circle(g, 0, 0, DAIS_RADIUS + 14);
+    g.fillStyle = INK;
+    g.fill();
+    circle(g, 0, 0, DAIS_RADIUS);
+    const dais = g.createRadialGradient(-90, -120, 40, 0, 0, DAIS_RADIUS);
+    dais.addColorStop(0, lighten(DEEP, 0.12));
+    dais.addColorStop(0.55, mixHex(ABYSS, DEEP, 0.55));
+    dais.addColorStop(1, mixHex(NIGHT, INK, 0.35));
+    g.fillStyle = dais;
+    g.fill();
+
+    // Raised stone lip.
+    circle(g, 0, 0, DAIS_RADIUS - 8);
+    g.strokeStyle = withAlpha(lighten(STONE_LIGHT, 0.18), 0.65);
+    g.lineWidth = 8;
+    g.stroke();
+    circle(g, 0, 0, DAIS_RADIUS - 28);
+    g.strokeStyle = withAlpha(INK, 0.8);
+    g.lineWidth = 10;
+    g.stroke();
+
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    // Outer neon ring.
+    g.shadowColor = CYAN;
+    g.shadowBlur = 26;
+    circle(g, 0, 0, 448);
+    g.strokeStyle = withAlpha(CYAN, 0.85);
+    g.lineWidth = 10;
+    g.stroke();
+    g.shadowBlur = 0;
+    circle(g, 0, 0, 448);
+    g.strokeStyle = withAlpha(WHITE, 0.85);
+    g.lineWidth = 3;
+    g.stroke();
+
+    // Dashed outer rune band.
+    g.save();
+    g.setLineDash([22, 18]);
+    circle(g, 0, 0, 416);
+    g.strokeStyle = withAlpha(VIOLET, 0.8);
+    g.lineWidth = 7;
+    g.stroke();
+    g.setLineDash([6, 20]);
+    g.lineDashOffset = 11;
+    circle(g, 0, 0, 474);
+    g.strokeStyle = withAlpha(MAGENTA, 0.75);
+    g.lineWidth = 8;
+    g.stroke();
+    g.restore();
+
+    // Rune spokes between r=380 and r=404.
+    g.strokeStyle = withAlpha(ICE, 0.72);
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      g.beginPath();
+      g.moveTo(c * 382, s * 382);
+      g.lineTo(c * (i % 2 ? 396 : 404), s * (i % 2 ? 396 : 404));
+      g.stroke();
+    }
+
+    // Octagram (two squares) + triangle sigil.
+    g.strokeStyle = withAlpha(GOLD, 0.7);
+    g.lineWidth = 5;
+    g.shadowColor = GOLD;
+    g.shadowBlur = 12;
+    polygonPath(g, SIGIL_SQUARE.map(([x, y]) => [x * 352, y * 352] as [number, number]));
+    g.stroke();
+    g.save();
+    g.rotate(Math.PI / 4);
+    polygonPath(g, SIGIL_SQUARE.map(([x, y]) => [x * 352, y * 352] as [number, number]));
+    g.stroke();
+    g.restore();
+    g.shadowBlur = 0;
+
+    g.strokeStyle = withAlpha(MAGENTA, 0.72);
+    g.lineWidth = 5;
+    g.shadowColor = MAGENTA;
+    g.shadowBlur = 14;
+    polygonPath(g, SIGIL_TRI.map(([x, y]) => [x * 300, y * 300] as [number, number]));
+    g.stroke();
+    g.shadowBlur = 0;
+
+    // Inner rings + central core.
+    circle(g, 0, 0, 244);
+    g.strokeStyle = withAlpha(CYAN, 0.55);
+    g.lineWidth = 7;
+    g.stroke();
+    circle(g, 0, 0, 196);
+    g.strokeStyle = withAlpha(VIOLET, 0.65);
+    g.lineWidth = 5;
+    g.setLineDash([14, 12]);
+    g.stroke();
+    g.setLineDash([]);
+
+    const core = g.createRadialGradient(0, 0, 10, 0, 0, 176);
+    core.addColorStop(0, withAlpha(WHITE, 0.9));
+    core.addColorStop(0.25, withAlpha(CYAN, 0.6));
+    core.addColorStop(0.62, withAlpha(VIOLET, 0.42));
+    core.addColorStop(1, withAlpha(VIOLET, 0));
+    g.fillStyle = core;
+    circle(g, 0, 0, 176);
+    g.fill();
+
+    // 12-point star in the core.
+    g.fillStyle = withAlpha(WHITE, 0.75);
+    g.beginPath();
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU - Math.PI / 2;
+      const rr = i % 2 === 0 ? 72 : 30;
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (i === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+    g.closePath();
+    g.fill();
+    g.restore();
+
+    // ── 3. Outer walkway ring + wall body ─────────────────────────────────────
+    g.strokeStyle = INK;
+    g.lineWidth = 74;
+    circle(g, 0, 0, R - 8);
+    g.stroke();
+    g.strokeStyle = mixHex(STONE_DARK, INK, 0.25);
+    g.lineWidth = 56;
+    circle(g, 0, 0, R - 8);
+    g.stroke();
+    g.strokeStyle = withAlpha(lighten(STONE_LIGHT, 0.2), 0.45);
+    g.lineWidth = 6;
+    circle(g, 0, 0, R - 36);
+    g.stroke();
+    // Cobble notches around the walkway.
+    g.strokeStyle = withAlpha(INK, 0.6);
+    g.lineWidth = 5;
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * TAU;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      g.beginPath();
+      g.moveTo(c * (R - 58), s * (R - 58));
+      g.lineTo(c * (R - 34), s * (R - 34));
+      g.stroke();
+    }
+
+    // Wall (thick stone ring with notches).
+    g.strokeStyle = INK;
+    g.lineWidth = WALL_OUTER + 16;
+    circle(g, 0, 0, R + WALL_OUTER * 0.5);
+    g.stroke();
+    g.strokeStyle = STONE_DARK;
+    g.lineWidth = WALL_OUTER;
+    circle(g, 0, 0, R + WALL_OUTER * 0.5);
+    g.stroke();
+    g.strokeStyle = withAlpha(STONE_LIGHT, 0.75);
+    g.lineWidth = 12;
+    circle(g, 0, 0, R + WALL_OUTER - 8);
+    g.stroke();
+    // Crenellation blocks.
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * TAU;
+      g.save();
+      g.rotate(a);
+      g.fillStyle = mixHex(STONE, STONE_LIGHT, i % 2 === 0 ? 0.5 : 0.1);
+      g.fillRect(R + 4, -22, WALL_OUTER - 20, 44);
+      g.strokeStyle = withAlpha(INK, 0.85);
+      g.lineWidth = 5;
+      g.strokeRect(R + 4, -22, WALL_OUTER - 20, 44);
+      g.restore();
+    }
+    // Neon base strip tucked into the wall.
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    circle(g, 0, 0, R + 3);
+    g.strokeStyle = withAlpha(CYAN, 0.5);
+    g.lineWidth = 8;
+    g.stroke();
+    g.restore();
+
+    // Torch pedestals (flames are animated live).
+    for (const [ox, oy] of TORCHES) {
+      g.fillStyle = INK;
+      circle(g, ox, oy, 24);
+      g.fill();
+      g.fillStyle = mixHex(STONE, STONE_LIGHT, 0.3);
+      circle(g, ox, oy, 17);
+      g.fill();
+      g.fillStyle = EMBER;
+      circle(g, ox, oy, 9);
+      g.fill();
+    }
+
+    // Small embossed diamonds around the walkway.
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU + Math.PI / 16;
+      const px = Math.cos(a) * (R - 95);
+      const py = Math.sin(a) * (R - 95);
+      g.save();
+      g.translate(px, py);
+      g.rotate(a + Math.PI / 4);
+      g.fillStyle = withAlpha(i % 2 === 0 ? MAGENTA : CYAN, 0.6);
+      g.fillRect(-7, -7, 14, 14);
+      g.restore();
+    }
+    g.restore();
+
+    g.restore(); // texture transform
+  }
+
   /** Screen-space deep-void backdrop drawn before the camera transform. */
   drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, time: number): void {
     const g = cachedLinearGradient(ctx, 'backdrop', 0, 0, 0, h, [
       [0, VOID],
-      [0.55, NIGHT],
+      [0.55, mixHex(NIGHT, VOID, 0.25)],
       [1, arenaTone().backdropEnd],
     ]);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    // Slow drifting nebula pools for depth behind the arena.
+    // Slow drifting aurora pools behind the arena wall.
     const cx = w * 0.5;
     const cy = h * 0.5;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, cx + Math.sin(time * 0.07) * w * 0.22, cy + Math.cos(time * 0.05) * h * 0.18, Math.max(w, h) * 0.42, VIOLET, 0.09);
-    drawGlow(ctx, cx + Math.cos(time * 0.06 + 1.3) * w * 0.28, cy + Math.sin(time * 0.045 + 0.6) * h * 0.2, Math.max(w, h) * 0.34, CYAN, 0.055);
+    drawGlow(ctx, cx + Math.sin(time * 0.07) * w * 0.22, cy + Math.cos(time * 0.05) * h * 0.18, Math.max(w, h) * 0.44, VIOLET, 0.1);
+    drawGlow(ctx, cx + Math.cos(time * 0.06 + 1.3) * w * 0.28, cy + Math.sin(time * 0.045 + 0.6) * h * 0.2, Math.max(w, h) * 0.36, CYAN, 0.06);
     ctx.restore();
   }
 
-  /** World-space arena: floor, runes, crystals, rim and sudden-death ring. */
+  /** World-space arena: cached stone floor, animated rune dais, wall glow, sudden-death burn. */
   drawFloor(
     ctx: CanvasRenderingContext2D,
     time: number,
@@ -172,66 +582,69 @@ export class ArenaRenderer {
     isSudden: boolean,
   ): void {
     const bounds = camera.getViewBounds(140);
-    const tone = arenaTone();
+    const R = ARENA_RADIUS;
 
-    // Arena disc with a deep radial gradient (center luminous violet → abyss rim).
-    const disc = cachedRadialGradient(ctx, 'floor-disc', 0, 0, 0, 0, 0, ARENA_RADIUS, [
-      [0, tone.discCenter],
-      [0.32, tone.discMid],
-      [0.72, tone.discDeep],
-      [0.94, tone.discEdge],
-      [1, tone.discRim],
-    ]);
-    circle(ctx, 0, 0, ARENA_RADIUS);
-    ctx.fillStyle = disc;
-    ctx.fill();
+    // Static painted floor texture (single drawImage per frame).
+    const floor = this.ensureFloor();
+    if (floor) ctx.drawImage(floor, WORLD_MIN, WORLD_MIN, WORLD_SIZE, WORLD_SIZE);
 
-    ctx.save();
-    circle(ctx, 0, 0, ARENA_RADIUS);
-    ctx.clip();
-
-    // Central ambience.
-    drawGlow(ctx, 0, 0, 760, VIOLET, 0.16 + Math.sin(time * 0.7) * 0.03);
-    drawGlow(ctx, 0, 0, 270, CYAN, 0.1);
-
-    // Concentric floor rings.
-    ctx.lineWidth = 2;
-    for (let i = 0; i < FLOOR_RINGS.length; i++) {
-      circle(ctx, 0, 0, FLOOR_RINGS[i]!);
-      ctx.strokeStyle = withAlpha(i % 2 === 0 ? VIOLET : CYAN, i === 3 ? 0.13 : 0.1);
-      ctx.stroke();
-    }
-
-    // Rotating dashed rune rings.
+    // Animated magic-circle overlay at the centre.
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    ctx.setLineDash([26, 22]);
-    ctx.lineDashOffset = time * 12;
-    ctx.lineWidth = 3;
-    circle(ctx, 0, 0, 1260);
-    ctx.strokeStyle = withAlpha(VIOLET, 0.22);
-    ctx.stroke();
-    ctx.setLineDash([8, 30]);
-    ctx.lineDashOffset = -time * 22;
-    ctx.lineWidth = 4;
-    circle(ctx, 0, 0, 470);
-    ctx.strokeStyle = withAlpha(CYAN, 0.2);
+    drawGlow(ctx, 0, 0, 640, VIOLET, 0.13 + Math.sin(time * 0.8) * 0.03);
+    drawGlow(ctx, 0, 0, 260, CYAN, 0.1 + Math.sin(time * 1.6) * 0.025);
+
+    ctx.save();
+    ctx.rotate(time * 0.16);
+    ctx.setLineDash([26, 44]);
+    ctx.lineDashOffset = time * 14;
+    circle(ctx, 0, 0, 468);
+    ctx.strokeStyle = withAlpha(ICE, 0.5);
+    ctx.lineWidth = 7;
     ctx.stroke();
     ctx.restore();
 
-    // Radial spokes.
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = withAlpha(VIOLET, 0.075);
-    ctx.beginPath();
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * TAU + Math.PI / 16;
-      ctx.moveTo(Math.cos(a) * 330, Math.sin(a) * 330);
-      ctx.lineTo(Math.cos(a) * 1500, Math.sin(a) * 1500);
-    }
+    ctx.save();
+    ctx.rotate(-time * 0.24);
+    ctx.setLineDash([10, 58]);
+    ctx.lineCap = 'round';
+    circle(ctx, 0, 0, 416);
+    ctx.strokeStyle = withAlpha(CYAN, 0.65);
+    ctx.lineWidth = 10;
     ctx.stroke();
+    ctx.restore();
 
-    // Center sigil (rings + diamond star).
-    this.drawCenterSigil(ctx, time);
+    // Counter-rotating orbiting sigil sparks.
+    for (let i = 0; i < 6; i++) {
+      const a = time * 0.4 + (i / 6) * TAU;
+      const px = Math.cos(a) * 352;
+      const py = Math.sin(a) * 352;
+      ctx.fillStyle = withAlpha(i % 2 ? MAGENTA : GOLD, 0.85);
+      ctx.beginPath();
+      ctx.arc(px, py, 7, 0, TAU);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Torch flames on the wall (flickering glow + flame tongue).
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < TORCHES.length; i++) {
+      const o = TORCHES[i]!;
+      if (o[0] < bounds.left - 90 || o[0] > bounds.right + 90 || o[1] < bounds.top - 90 || o[1] > bounds.bottom + 90) continue;
+      const flick = 0.68 + 0.32 * Math.sin(time * 9 + i * 2.1) * Math.sin(time * 5.3 + i);
+      drawGlow(ctx, o[0], o[1] - 6, 95 + flick * 28, EMBER, 0.45 + flick * 0.22);
+      drawGlow(ctx, o[0], o[1] - 10, 34, GOLD, 0.7);
+      ctx.fillStyle = withAlpha(WHITE, 0.9);
+      ctx.beginPath();
+      const tipY = o[1] - 30 - flick * 18;
+      ctx.moveTo(o[0] - 9, o[1] - 2);
+      ctx.quadraticCurveTo(o[0] - 5, o[1] - 18, o[0] + Math.sin(time * 7 + i) * 5, tipY);
+      ctx.quadraticCurveTo(o[0] + 7, o[1] - 16, o[0] + 9, o[1] - 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
 
     // Motes (culled).
     ctx.save();
@@ -239,33 +652,42 @@ export class ArenaRenderer {
     for (const m of this.motes) {
       if (m.x < bounds.left || m.x > bounds.right || m.y < bounds.top || m.y > bounds.bottom) continue;
       const mColor = moteColor(m.colorIdx);
-      ctx.globalAlpha = 0.25 + 0.45 * Math.abs(Math.sin(time * m.speed + m.phase));
+      ctx.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(time * m.speed + m.phase));
       ctx.fillStyle = mColor;
       ctx.beginPath();
-      ctx.arc(m.x, m.y, m.size, 0, TAU);
+      ctx.arc(m.x + Math.sin(time * 0.5 + m.phase) * 6, m.y + Math.cos(time * 0.4 + m.phase) * 6, m.size, 0, TAU);
       ctx.fill();
     }
     ctx.restore();
 
-    // Floor runes.
+    // Animated glowing runes carved into the stone (culled).
     for (const r of this.runes) {
       if (r.x < bounds.left || r.x > bounds.right || r.y < bounds.top || r.y > bounds.bottom) continue;
       const rColor = runeColor(r.colorIdx);
-      const pulse = 0.35 + 0.3 * Math.sin(time * 1.25 + r.phase);
-      drawGlow(ctx, r.x, r.y, r.size * 2.3, rColor, 0.16 + pulse * 0.12);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 1.5 + r.phase);
       ctx.save();
       ctx.translate(r.x, r.y);
       ctx.rotate(r.rot);
       ctx.globalCompositeOperation = 'lighter';
-      ctx.strokeStyle = withAlpha(rColor, 0.25 + pulse * 0.45);
-      ctx.lineWidth = 2.2;
+      drawGlow(ctx, 0, 0, r.size * 2.6, rColor, 0.18 + pulse * 0.14);
+      // Dark carved groove under the glowing line.
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = withAlpha(INK, 0.75);
+      ctx.lineWidth = 7.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
+      this.drawGlyph(ctx, r.kind, r.size);
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = withAlpha(rColor, 0.6 + pulse * 0.4);
+      ctx.lineWidth = 3.6;
+      this.drawGlyph(ctx, r.kind, r.size);
+      ctx.strokeStyle = withAlpha(WHITE, 0.5 + pulse * 0.3);
+      ctx.lineWidth = 1.4;
       this.drawGlyph(ctx, r.kind, r.size);
       ctx.restore();
     }
 
-    // Crystal clusters.
+    // Crystal clusters scattered on the stone (bold ink outline + neon core).
     for (const c of this.crystals) {
       if (c.x < bounds.left || c.x > bounds.right || c.y < bounds.top || c.y > bounds.bottom) continue;
       ctx.save();
@@ -273,71 +695,78 @@ export class ArenaRenderer {
       ctx.rotate(c.rot);
       const s = c.size;
       const cColor = crystalColor(c.colorIdx);
-      // Faux shadow.
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
+      ctx.fillStyle = withAlpha(INK, 0.65);
       ctx.beginPath();
-      ctx.ellipse(0, s * 0.55, s * 1.25, s * 0.5, 0, 0, TAU);
+      ctx.ellipse(0, s * 0.62, s * 1.35, s * 0.52, 0, 0, TAU);
       ctx.fill();
-      const pts: Array<[number, number]> = [[-s * 0.48, 0], [0, -s * 1.15], [s * 0.42, 0], [0, s * 0.7]];
-      fillPolygon(ctx, pts, withAlpha(cColor, 0.16));
+      const pts: Array<[number, number]> = [[-s * 0.5, 0], [0, -s * 1.3], [s * 0.46, 0], [0, s * 0.8]];
+      fillPolygon(ctx, pts, darken(cColor, 0.15));
+      // Facet highlight.
+      fillPolygon(ctx, [[-s * 0.5, 0], [0, -s * 1.3], [0, s * 0.1]], withAlpha(lighten(cColor, 0.45), 0.8));
       polygonPath(ctx, pts);
-      ctx.strokeStyle = withAlpha(cColor, 0.55);
-      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = withAlpha(INK, 0.98);
+      ctx.lineWidth = Math.max(3, s * 0.24);
+      ctx.lineJoin = 'round';
       ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(-s * 0.48, 0);
-      ctx.lineTo(s * 0.42, 0);
-      ctx.strokeStyle = withAlpha(WHITE, 0.3);
-      ctx.lineWidth = 1;
-      ctx.stroke();
-      drawGlow(ctx, 0, -s * 0.2, s * 1.8, cColor, 0.2);
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      drawGlow(ctx, 0, -s * 0.25, s * 2, cColor, 0.3);
+      ctx.restore();
       ctx.restore();
     }
 
-    // Sudden death: the arena beyond the safe ring burns crimson.
+    // Sudden death: beyond the safe ring burns crimson.
     if (isSudden) {
-      // Lượng tử hoá safeRadius để cache gradient theo bước 24px (không tạo mới mỗi frame).
-      const qSafe = Math.max(0, Math.min(ARENA_RADIUS, Math.round(safeRadius / 24) * 24));
+      const qSafe = Math.max(0, Math.min(R, Math.round(safeRadius / 24) * 24));
       const inner = Math.max(0, qSafe - 70);
-      const g = cachedRadialGradient(ctx, 'sudden-burn', 0, 0, inner, 0, 0, ARENA_RADIUS, [
+      const g = cachedRadialGradient(ctx, 'sudden-burn', 0, 0, inner, 0, 0, R, [
         [0, 'rgba(255,59,92,0)'],
-        [clampGrad((qSafe + 20) / ARENA_RADIUS), withAlpha(BLOOD, 0.14)],
-        [1, withAlpha(BLOOD, 0.36)],
+        [clampGrad((qSafe + 20) / R), withAlpha(BLOOD, 0.16)],
+        [1, withAlpha(BLOOD, 0.42)],
       ]);
       ctx.fillStyle = g;
       ctx.fillRect(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
-      // Pulsing edge.
       const pulse = 0.5 + 0.5 * Math.sin(time * 5);
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       circle(ctx, 0, 0, safeRadius);
-      ctx.strokeStyle = withAlpha(BLOOD, 0.2 + pulse * 0.1);
-      ctx.lineWidth = 22;
+      ctx.strokeStyle = withAlpha(BLOOD, 0.22 + pulse * 0.1);
+      ctx.lineWidth = 24;
       ctx.stroke();
       ctx.restore();
     }
 
-    ctx.restore(); // clip
-
-    // Outer neon rim (always visible).
+    // ── Thick neon wall border (always visible) ───────────────────────────────
     ctx.save();
+    // Dark stone lip edges.
+    circle(ctx, 0, 0, R + WALL_OUTER + 6);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 14;
+    ctx.stroke();
     ctx.globalCompositeOperation = 'lighter';
-    circle(ctx, 0, 0, ARENA_RADIUS);
-    ctx.strokeStyle = withAlpha(VIOLET, 0.2);
-    ctx.lineWidth = 30;
+    circle(ctx, 0, 0, R + 2);
+    ctx.strokeStyle = withAlpha(VIOLET, 0.22);
+    ctx.lineWidth = 38;
     ctx.stroke();
-    ctx.strokeStyle = withAlpha(CYAN, 0.42);
-    ctx.lineWidth = 9;
+    circle(ctx, 0, 0, R + 2);
+    ctx.strokeStyle = withAlpha(CYAN, 0.85);
+    ctx.lineWidth = 13;
     ctx.stroke();
-    circle(ctx, 0, 0, ARENA_RADIUS);
-    ctx.strokeStyle = withAlpha(ICE, 0.92);
-    ctx.lineWidth = 3;
+    circle(ctx, 0, 0, R + 2);
+    ctx.strokeStyle = withAlpha(WHITE, 0.92);
+    ctx.lineWidth = 3.6;
     ctx.stroke();
-    // Rotating outer ticks.
-    ctx.setLineDash([4, 26]);
-    ctx.lineDashOffset = -time * 18;
-    circle(ctx, 0, 0, ARENA_RADIUS + 22);
-    ctx.strokeStyle = withAlpha(MAGENTA, 0.55);
+    // Rotating magenta wall beacons.
+    ctx.setLineDash([7, 31]);
+    ctx.lineDashOffset = -time * 22;
+    circle(ctx, 0, 0, R + 26);
+    ctx.strokeStyle = withAlpha(MAGENTA, 0.9);
+    ctx.lineWidth = 7;
+    ctx.stroke();
+    ctx.setLineDash([3, 46]);
+    ctx.lineDashOffset = time * 16;
+    circle(ctx, 0, 0, R - 10);
+    ctx.strokeStyle = withAlpha(CYAN, 0.6);
     ctx.lineWidth = 5;
     ctx.stroke();
     ctx.setLineDash([]);
@@ -347,58 +776,32 @@ export class ArenaRenderer {
     if (isSudden) {
       const pulse = 0.5 + 0.5 * Math.sin(time * 6);
       ctx.save();
+      // Ink underlay so the shrinking ring reads over the stone floor.
+      circle(ctx, 0, 0, safeRadius);
+      ctx.strokeStyle = withAlpha(INK, 0.9);
+      ctx.lineWidth = 26;
+      ctx.stroke();
       ctx.globalCompositeOperation = 'lighter';
       circle(ctx, 0, 0, safeRadius);
-      ctx.strokeStyle = withAlpha(BLOOD, 0.26 + pulse * 0.14);
-      ctx.lineWidth = 20;
+      ctx.strokeStyle = withAlpha(BLOOD, 0.3 + pulse * 0.14);
+      ctx.lineWidth = 24;
       ctx.stroke();
-      ctx.strokeStyle = withAlpha(MAGENTA, 0.85);
-      ctx.lineWidth = 5;
+      ctx.strokeStyle = withAlpha(MAGENTA, 0.9);
+      ctx.lineWidth = 6;
       ctx.stroke();
       circle(ctx, 0, 0, safeRadius);
-      ctx.strokeStyle = withAlpha(WHITE, 0.9);
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = withAlpha(WHITE, 0.95);
+      ctx.lineWidth = 2;
       ctx.stroke();
       ctx.setLineDash([14, 20]);
       ctx.lineDashOffset = time * 40;
-      circle(ctx, 0, 0, safeRadius - 16);
-      ctx.strokeStyle = withAlpha(EMBER, 0.6);
-      ctx.lineWidth = 4;
+      circle(ctx, 0, 0, safeRadius - 18);
+      ctx.strokeStyle = withAlpha(EMBER, 0.75);
+      ctx.lineWidth = 5;
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.restore();
     }
-  }
-
-  private drawCenterSigil(ctx: CanvasRenderingContext2D, time: number): void {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const rot = time * 0.12;
-    // Rotating inner triangle + outer diamond star.
-    ctx.save();
-    ctx.rotate(rot);
-    ctx.strokeStyle = withAlpha(CYAN, 0.28);
-    ctx.lineWidth = 3;
-    polygonPath(ctx, SIGIL_TRI);
-    ctx.stroke();
-    ctx.restore();
-    ctx.save();
-    ctx.rotate(-rot * 1.4);
-    ctx.strokeStyle = withAlpha(VIOLET, 0.3);
-    ctx.lineWidth = 2.5;
-    polygonPath(ctx, SIGIL_DIAMOND);
-    ctx.stroke();
-    ctx.restore();
-    circle(ctx, 0, 0, 96);
-    ctx.strokeStyle = withAlpha(MAGENTA, 0.3);
-    ctx.lineWidth = 3;
-    ctx.stroke();
-    circle(ctx, 0, 0, 58 + Math.sin(time * 1.8) * 4);
-    ctx.strokeStyle = withAlpha(ICE, 0.38);
-    ctx.lineWidth = 2;
-    ctx.stroke();
-    drawGlow(ctx, 0, 0, 190, VIOLET, 0.35);
-    ctx.restore();
   }
 
   private drawGlyph(ctx: CanvasRenderingContext2D, kind: number, s: number): void {
@@ -443,7 +846,7 @@ export class ArenaRenderer {
     ctx.stroke();
   }
 
-  /** World-space crystal pylons (obstacles). */
+  /** World-space crystal pylons (round obstacles with bold ink outlines). */
   drawPylons(ctx: CanvasRenderingContext2D, time: number): void {
     const tone = arenaTone();
     for (let i = 0; i < PYLONS.length; i++) {
@@ -454,84 +857,108 @@ export class ArenaRenderer {
       ctx.translate(py.x, py.y);
 
       // Ground shadow.
-      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fillStyle = withAlpha(INK, 0.6);
       ctx.beginPath();
-      ctx.ellipse(10, 14, py.r * 1.12, py.r * 0.92, 0, 0, TAU);
+      ctx.ellipse(12, 16, py.r * 1.32, py.r * 1.06, 0, 0, TAU);
       ctx.fill();
 
-      // Base disc.
-      const base = cachedRadialGradient(ctx, 'pylon-base', -12, -16, 4, 0, 0, py.r, [
-        [0, tone.pylonTop],
-        [0.6, tone.pylonMid],
-        [1, tone.pylonBase],
+      // Base disc with ink ring.
+      ctx.fillStyle = INK;
+      circle(ctx, 0, 0, py.r + 8);
+      ctx.fill();
+      const base = cachedRadialGradient(ctx, 'pylon-base', -14, -18, 6, 0, 0, py.r, [
+        [0, lighten(tone.pylonTop, 0.22)],
+        [0.62, tone.pylonTop],
+        [1, tone.pylonMid],
       ]);
       circle(ctx, 0, 0, py.r);
       ctx.fillStyle = base;
       ctx.fill();
-
-      // Base rune ring.
+      // Stone bevel ring + colored rune ring.
       circle(ctx, 0, 0, py.r);
-      ctx.strokeStyle = withAlpha(color, 0.7);
-      ctx.lineWidth = 3;
+      ctx.strokeStyle = withAlpha(color, 0.95);
+      ctx.lineWidth = 6;
       ctx.stroke();
       ctx.save();
-      ctx.rotate(-time * 0.5 + i);
-      ctx.setLineDash([9, 11]);
-      circle(ctx, 0, 0, py.r - 12);
-      ctx.strokeStyle = withAlpha(ICE, 0.45);
-      ctx.lineWidth = 2.4;
+      ctx.rotate(-time * 0.6 + i);
+      ctx.setLineDash([11, 13]);
+      circle(ctx, 0, 0, py.r - 14);
+      ctx.strokeStyle = withAlpha(ICE, 0.75);
+      ctx.lineWidth = 4;
       ctx.stroke();
       ctx.restore();
 
-      // Crystal spire (skewed to fake height).
-      drawGlow(ctx, -8, -20, py.r * 2.1, color, 0.28 + pulse * 0.18);
-      const tipX = -10;
-      const tipY = -py.r * 1.25;
+      // Back glow.
+      drawGlow(ctx, -10, -py.r * 0.7, py.r * (2.4 + pulse * 0.2), color, 0.32 + pulse * 0.2);
+
+      // Side crystal shards.
+      const sides = crystalSides(py.r);
+      for (const [pts, tint] of [[sides.l, 0.22], [sides.r, 0.42]] as const) {
+        fillPolygon(ctx, pts, mixHex(tone.pylonMid, color, tint));
+        polygonPath(ctx, pts);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 9;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        ctx.strokeStyle = withAlpha(lighten(color, 0.3), 0.85);
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+      }
+
+      // Main crystal spire.
+      const tipX = -12;
+      const tipY = -py.r * 1.55;
       const crystal = crystalPoints(py.r);
       const cg = cachedLinearGradient(ctx, 'pylon-crystal', -py.r, tipY, py.r, py.r, [
-        [0, withAlpha(color, 0.92)],
-        [0.45, withAlpha(color, 0.42)],
+        [0, lighten(color, 0.45)],
+        [0.32, color],
+        [0.72, mixHex(color, tone.crystalBase, 0.55)],
         [1, tone.crystalBase],
       ]);
       fillPolygon(ctx, crystal, cg);
-      ctx.strokeStyle = withAlpha(ICE, 0.82);
-      ctx.lineWidth = 2.2;
-      ctx.lineJoin = 'round';
+      // Bright left facet (flat cel shading).
+      fillPolygon(ctx, [[-py.r * 0.34, -py.r * 0.5], [tipX, tipY], [-py.r * 0.14, -py.r * 0.2], [-py.r * 0.22, 10]], withAlpha(lighten(color, 0.55), 0.72));
+      // Ink silhouette.
       polygonPath(ctx, crystal);
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 10;
+      ctx.lineJoin = 'round';
       ctx.stroke();
-      // Facet lines.
+      // Inner neon facet line.
+      ctx.strokeStyle = withAlpha(WHITE, 0.7);
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(0, -py.r * 0.52);
-      ctx.lineTo(tipX, tipY);
-      ctx.moveTo(0, -py.r * 0.52);
-      ctx.lineTo(-py.r * 0.46, 10);
-      ctx.moveTo(0, -py.r * 0.52);
-      ctx.lineTo(py.r * 0.48, 12);
-      ctx.moveTo(0, -py.r * 0.52);
-      ctx.lineTo(0, py.r * 0.42);
-      ctx.strokeStyle = withAlpha(WHITE, 0.32);
-      ctx.lineWidth = 1.4;
+      ctx.moveTo(tipX, tipY + 6);
+      ctx.lineTo(-py.r * 0.12, -py.r * 0.25);
       ctx.stroke();
-      // Glowing core.
+
+      // Glowing core near the crystal tip.
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      circle(ctx, tipX * 0.35, -py.r * 0.35, 7 + pulse * 2.5);
-      ctx.fillStyle = withAlpha(WHITE, 0.85);
+      circle(ctx, tipX * 0.3, -py.r * 0.55, 10 + pulse * 3);
+      ctx.fillStyle = withAlpha(WHITE, 0.92);
       ctx.fill();
-      drawGlow(ctx, tipX * 0.35, -py.r * 0.35, 34, color, 0.85);
+      drawGlow(ctx, tipX * 0.3, -py.r * 0.55, 46, color, 0.9);
       ctx.restore();
 
-      // Orbiting crystal shards.
+      // Orbiting crystal shards (inked diamonds with neon core).
       for (let s = 0; s < 3; s++) {
         const a = time * (0.9 + s * 0.2) + s * 2.1 + i;
-        const orbit = py.r + 22 + s * 9;
+        const orbit = py.r + 30 + s * 9;
         const sx = Math.cos(a) * orbit;
         const sy = Math.sin(a) * orbit * 0.72;
         ctx.save();
         ctx.translate(sx, sy);
         ctx.rotate(a * 2);
-        fillPolygon(ctx, SHARD_PTS, withAlpha(WHITE, 0.85));
-        drawGlow(ctx, 0, 0, 22, color, 0.7);
+        ctx.scale(1.35, 1.35);
+        fillPolygon(ctx, SHARD_PTS, color);
+        fillPolygon(ctx, [[0, -8], [5, 0], [0, 0]], withAlpha(WHITE, 0.8));
+        polygonPath(ctx, SHARD_PTS);
+        ctx.strokeStyle = INK;
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        drawGlow(ctx, 0, 0, 26, color, 0.7);
         ctx.restore();
       }
       ctx.restore();

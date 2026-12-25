@@ -11,10 +11,10 @@ import {
 } from '../core/prediction';
 import { ArenaRenderer } from './Arena';
 import { VfxSystem } from './VfxSystem';
-import { drawPlayer, drawPlayerSilhouette, type PlayerVisual } from './drawPlayer';
+import { CHARACTER_RENDER_SCALE, drawPlayer, drawPlayerSilhouette, type PlayerVisual } from './drawPlayer';
 import { drawPickupSprite } from './itemIcons';
 import {
-  BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, TEXT, TOXIC, VIOLET, VOID, WHITE, withAlpha,
+  BLOOD, CYAN, EMBER, GOLD, ICE, INK, MAGENTA, TOXIC, VIOLET, VOID, WHITE, withAlpha,
 } from './palette';
 import { TAU, cachedRadialGradient, drawGlow, setGameFont } from './RenderUtils';
 
@@ -169,6 +169,7 @@ export class MatchRenderer {
 
   /** Gọi khi đổi visual style (Cyber Neon ↔ Anime Pastel) để dựng lại vignette theo palette mới. */
   refreshTheme(): void {
+    this.arena.invalidateCache();
     if (this.cssW < 2 || this.cssH < 2) return;
     this.buildVignette();
   }
@@ -902,38 +903,58 @@ export class MatchRenderer {
       }
     }
     const frac = clamp(hp / maxHp, 0, 1);
-    const y = v.y - (bal.radius * 1.72 + 16 * invZoom);
-    const barW = 58 * invZoom;
-    const barH = 6 * invZoom;
+    // Rendered chibi radius is CHARACTER_RENDER_SCALE larger than the collision radius.
+    const y = v.y - (bal.radius * CHARACTER_RENDER_SCALE * 1.42 + 18 * invZoom);
+    const barW = 62 * invZoom;
+    const barH = 9 * invZoom;
+    const ink = Math.max(2, 2.6 * invZoom);
     ctx.save();
-    // HP bar backing.
-    ctx.fillStyle = withAlpha(VOID, 0.78);
-    ctx.fillRect(v.x - barW / 2 - invZoom, y - invZoom, barW + 2 * invZoom, barH + 2 * invZoom);
+    // Ink-framed arcade HP bar: black backing, vivid fill, inner gloss line.
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.roundRect(v.x - barW / 2 - ink * 1.4, y - ink * 1.4, barW + ink * 2.8, barH + ink * 2.8, 3.5 * invZoom);
+    ctx.fill();
+    ctx.fillStyle = withAlpha(VOID, 0.86);
+    ctx.fillRect(v.x - barW / 2, y, barW, barH);
     const hpColor = frac > 0.55 ? TOXIC : frac > 0.28 ? EMBER : BLOOD;
-    ctx.fillStyle = m.local ? m.color : hpColor;
-    ctx.fillRect(v.x - barW / 2, y, barW * frac, barH);
-    ctx.fillStyle = withAlpha(WHITE, 0.55);
-    ctx.fillRect(v.x - barW / 2, y, barW * frac, Math.max(1, barH * 0.34));
-    // Name.
-    const fontSize = (m.local ? 13.5 : 12.5) * invZoom;
-    setGameFont(ctx, fontSize, m.local ? 800 : 700);
+    if (frac > 0) {
+      ctx.fillStyle = m.local ? m.color : hpColor;
+      ctx.beginPath();
+      ctx.roundRect(v.x - barW / 2, y, Math.max(barH, barW * frac), barH, 2 * invZoom);
+      ctx.fill();
+      ctx.fillStyle = withAlpha(WHITE, 0.62);
+      ctx.fillRect(v.x - barW / 2 + 2 * invZoom, y + 1.4 * invZoom, Math.max(0, barW * frac - 4 * invZoom), Math.max(1.4, barH * 0.3));
+    }
+    ctx.strokeStyle = withAlpha(m.aura, 0.55);
+    ctx.lineWidth = 1.2 * invZoom;
+    ctx.beginPath();
+    ctx.roundRect(v.x - barW / 2 - ink * 1.4, y - ink * 1.4, barW + ink * 2.8, barH + ink * 2.8, 3.5 * invZoom);
+    ctx.stroke();
+    // Name with thick ink outline.
+    const fontSize = (m.local ? 15 : 13.5) * invZoom;
+    setGameFont(ctx, fontSize, 900);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
-    ctx.lineWidth = 4 * invZoom;
-    ctx.strokeStyle = withAlpha(VOID, 0.9);
-    ctx.strokeText(m.name, v.x, y - 5 * invZoom);
-    ctx.fillStyle = m.local ? TEXT : withAlpha(WHITE, 0.9);
-    ctx.fillText(m.name, v.x, y - 5 * invZoom);
-    // Local marker chevron.
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 6 * invZoom;
+    ctx.strokeStyle = withAlpha(INK, 0.96);
+    ctx.strokeText(m.name, v.x, y - 7 * invZoom);
+    ctx.fillStyle = m.local ? WHITE : withAlpha(WHITE, 0.92);
+    ctx.fillText(m.name, v.x, y - 7 * invZoom);
+    // Local marker chevron (inked arrow pointing at the player).
     if (m.local) {
-      ctx.fillStyle = m.aura;
-      const cy = y + barH + 9 * invZoom;
+      const cy = y - 26 * invZoom;
       ctx.beginPath();
-      ctx.moveTo(v.x, cy - 1 * invZoom);
-      ctx.lineTo(v.x - 6 * invZoom, cy + 7 * invZoom);
-      ctx.lineTo(v.x + 6 * invZoom, cy + 7 * invZoom);
+      ctx.moveTo(v.x, cy + 8 * invZoom);
+      ctx.lineTo(v.x - 8 * invZoom, cy - 6 * invZoom);
+      ctx.lineTo(v.x + 8 * invZoom, cy - 6 * invZoom);
       ctx.closePath();
+      ctx.fillStyle = m.aura;
       ctx.fill();
+      ctx.strokeStyle = INK;
+      ctx.lineWidth = 3 * invZoom;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
     }
     ctx.restore();
   }

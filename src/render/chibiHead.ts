@@ -1,84 +1,88 @@
-import { BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, NIGHT, VIOLET, VOID, WHITE, darken, lighten, mixHex, withAlpha } from './palette';
+import { BLOOD, CYAN, EMBER, GOLD, ICE, INK, MAGENTA, VIOLET, VOID, WHITE, darken, lighten, mixHex, withAlpha } from './palette';
 import {
   TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, roundRect,
 } from './RenderUtils';
-import { circlePath, diamondPath, fillEllipse, starPath, type Look } from './chibiShared';
+import {
+  circlePath, diamondPath, drawSpecularArc, drawTwinkle, fillEllipse,
+  lineColor, refinedLineWidth, strokeRefined, type Look,
+} from './chibiShared';
 
 type Ctx = CanvasRenderingContext2D;
 
 const PINK = mixHex(MAGENTA, EMBER, 0.35);
-const INK = mixHex(NIGHT, VOID, 0.35);
-const CYANISH = mixHex(CYAN, WHITE, 0.15);
+const CYANISH = mixHex(CYAN, WHITE, 0.18);
 
 interface CrestFeather { x: number; len: number; bend: number; w: number; phase: number }
 const PHOENIX_CREST: readonly CrestFeather[] = [
-  { x: 0, len: 1.08, bend: 0.28, w: 0.24, phase: 0 },
-  { x: -0.34, len: 0.76, bend: -0.18, w: 0.2, phase: 1.4 },
-  { x: 0.34, len: 0.78, bend: 0.2, w: 0.2, phase: 2.6 },
+  { x: 0, len: 1.18, bend: 0.3, w: 0.24, phase: 0 },
+  { x: -0.36, len: 0.82, bend: -0.22, w: 0.2, phase: 1.4 },
+  { x: 0.36, len: 0.84, bend: 0.24, w: 0.2, phase: 2.6 },
 ];
 const CROWN_TIPS: readonly (readonly [number, number])[] = [
-  [-0.86, -1.3], [-0.26, -1.5], [0.26, -1.5], [0.86, -1.3],
+  [-0.92, -1.36], [-0.28, -1.58], [0.28, -1.58], [0.92, -1.36],
 ];
 
-function outline(ctx: Ctx, look: Look, width = 0.055, alpha = 0.92): void {
-  ctx.strokeStyle = withAlpha(look.trail, alpha);
-  ctx.lineWidth = Math.max(1.6, look.R * width);
-  ctx.lineJoin = 'round';
-  ctx.stroke();
+function outline(ctx: Ctx, look: Look, width = 0.038, alpha = 0.88): void {
+  strokeRefined(ctx, look.secondary, look.primary, look.R, width, alpha);
 }
 
 /** Head centre -> local drawing space. Head radius = look.hr. */
 export function drawHead(ctx: Ctx, look: Look, hr: number): void {
-  const { evo, time, tier, R } = look;
+  const { evo, time, R } = look;
   const shape = evo.shape;
   const hood = shape === 'reaper';
 
-  // Behind-head pieces (halo, hood back, plume).
-  if (shape === 'holyKnight') drawHalo(ctx, look, hr, GOLD, 1.05, 0.24);
-  if (shape === 'phoenix') drawHalo(ctx, look, hr, EMBER, 1.02, 0.22);
+  // Behind-head celestial rings / halos / hood back / helmet plume.
+  if (shape === 'holyKnight') drawHalo(ctx, look, hr, GOLD, 1.12, 0.92);
+  if (shape === 'phoenix') drawHalo(ctx, look, hr, EMBER, 1.16, 0.95);
+  if (shape === 'god') drawGodAstrolabe(ctx, look, hr);
   if (hood) {
     ctx.save();
-    const back = cachedLinearGradient(ctx, 'hood-back', 0, -hr * 1.4, 0, hr * 0.7, [
-      [0, mixHex(look.secondary, look.primary, 0.35)],
-      [0.6, look.secondary],
-      [1, darken(look.secondary, 0.45)],
+    const back = cachedLinearGradient(ctx, 'hood-back', 0, -hr * 1.48, 0, hr * 0.72, [
+      [0, mixHex(look.secondary, look.primary, 0.36)],
+      [0.58, look.secondary],
+      [1, darken(look.secondary, 0.48)],
     ]);
     ctx.beginPath();
-    ctx.moveTo(-hr * 1.12, hr * 0.5);
-    ctx.quadraticCurveTo(-hr * 1.22, -hr * 0.55, -hr * 0.55, -hr * 1.02);
-    ctx.quadraticCurveTo(-hr * 0.18, -hr * 1.42, hr * 0.14, -hr * 1.3);
-    ctx.quadraticCurveTo(hr * 0.42, -hr * 1.08, hr * 0.74, -hr * 0.96);
-    ctx.quadraticCurveTo(hr * 1.24, -hr * 0.5, hr * 1.12, hr * 0.5);
+    ctx.moveTo(-hr * 1.16, hr * 0.54);
+    ctx.quadraticCurveTo(-hr * 1.26, -hr * 0.56, -hr * 0.56, -hr * 1.06);
+    ctx.quadraticCurveTo(-hr * 0.16, -hr * 1.48, hr * 0.16, -hr * 1.36);
+    ctx.quadraticCurveTo(hr * 0.44, -hr * 1.12, hr * 0.78, -hr * 1.0);
+    ctx.quadraticCurveTo(hr * 1.26, -hr * 0.52, hr * 1.16, hr * 0.54);
     ctx.closePath();
     ctx.fillStyle = back;
     ctx.fill();
-    outline(ctx, look, 0.06);
+    ctx.strokeStyle = withAlpha(look.primary, 0.55);
+    ctx.lineWidth = refinedLineWidth(R, 0.032);
+    ctx.stroke();
     ctx.restore();
   }
-  if (shape === 'knight') drawPlume(ctx, look, hr, true);
+  if (shape === 'knight') drawPlume(ctx, look, hr);
   if (shape === 'samurai') drawSamuraiBack(ctx, look, hr);
 
-  // Head base (slightly wide chibi cheeks).
-  const rx = hr * 1.02;
-  const ry = hr * 0.94;
-  const headGrad = cachedRadialGradient(ctx, `head-${shape}`, -hr * 0.34, -hr * 0.42, hr * 0.08, 0, 0, hr * 1.18, [
-    [0, lighten(look.primary, 0.46)],
-    [0.52, look.primary],
-    [1, darken(look.primary, 0.38)],
+  // Sculpted volumetric head base (slightly soft wide chibi cheeks).
+  const rx = hr * 1.0;
+  const ry = hr * 0.92;
+  const headGrad = cachedRadialGradient(ctx, `head-${shape}`, -hr * 0.32, -hr * 0.4, hr * 0.06, 0, 0, hr * 1.18, [
+    [0, lighten(look.primary, 0.48)],
+    [0.45, lighten(look.primary, 0.08)],
+    [0.78, look.primary],
+    [1, darken(mixHex(look.primary, look.secondary, 0.48), 0.24)],
   ]);
   ctx.beginPath();
   ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
   ctx.fillStyle = headGrad;
   ctx.fill();
-  outline(ctx, look, 0.06, 0.95);
+  outline(ctx, look, 0.036, 0.88);
 
-  // Soft top sheen on the head.
+  // Soft painterly top-left specular sheen & bottom-right bounce rim.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  fillEllipse(ctx, -hr * 0.28, -hr * 0.56, hr * 0.42, hr * 0.16, withAlpha(WHITE, 0.16), -0.35);
+  fillEllipse(ctx, -hr * 0.26, -hr * 0.52, hr * 0.42, hr * 0.14, withAlpha(WHITE, 0.24), -0.34);
   ctx.restore();
+  drawSpecularArc(ctx, 0, 0, rx * 0.94, ry * 0.86, 0.16 * Math.PI, 0.56 * Math.PI, R * 0.025, 0.32, look.trail);
 
-  // Face.
+  // Expressive anime/fantasy face.
   drawFace(ctx, look, hr);
 
   // Ears / horns / crest.
@@ -92,7 +96,7 @@ export function drawHead(ctx: Ctx, look: Look, hr: number): void {
     case 'none': break;
   }
 
-  // Headgear on top of ears/hair.
+  // Headgear resting over ears/brow.
   switch (evo.traits.headgear) {
     case 'helmet': drawKnightHelm(ctx, look, hr); break;
     case 'scarf': drawAssassinScarf(ctx, look, hr); break;
@@ -100,210 +104,228 @@ export function drawHead(ctx: Ctx, look: Look, hr: number): void {
     case 'wizardHat': drawWizardHat(ctx, look, hr); break;
     case 'holyHelm': drawHolyHelm(ctx, look, hr); break;
     case 'reaperHood': drawHoodRim(ctx, look, hr); break;
-    case 'crown': break; // crown itself is the headgear
-    case 'halo': break; // halo drawn behind
+    case 'crown': break;
+    case 'halo': break;
     case 'none': break;
   }
-  // Tier-12 galaxy sparkles orbiting the head.
+
+  // Orbiting galaxy starlight around Tier 12 Neon God's head.
   if (shape === 'god') {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 3; i++) {
-      const a = time * (1.1 + i * 0.25) + (i * TAU) / 3;
-      const sx = Math.cos(a) * hr * 1.25;
-      const sy = -hr * 0.35 + Math.sin(a) * hr * 0.95;
-      ctx.fillStyle = withAlpha(i % 2 ? CYANISH : GOLD, 0.85);
-      starPath(ctx, sx, sy, 4, R * 0.11, R * 0.04, a);
-      ctx.fill();
+    for (let i = 0; i < 4; i++) {
+      const a = time * (0.95 + i * 0.2) + (i * TAU) / 4;
+      const sx = Math.cos(a) * hr * 1.34;
+      const sy = -hr * 0.42 + Math.sin(a) * hr * 0.96;
+      drawTwinkle(ctx, sx, sy, R * (0.12 + (i % 2) * 0.03), i % 2 ? CYANISH : GOLD, 0.9, a);
     }
     ctx.restore();
-    void tier;
   }
+}
+
+/** Radiant celestial astrolabe ring floating behind Neon God's head. */
+function drawGodAstrolabe(ctx: Ctx, look: Look, hr: number): void {
+  const { time, R } = look;
+  ctx.save();
+  ctx.translate(0, -hr * 0.22);
+  ctx.globalCompositeOperation = 'lighter';
+  const pulse = 0.72 + Math.sin(time * 2.8) * 0.16;
+  drawGlow(ctx, 0, 0, hr * 1.85, MAGENTA, 0.24 * pulse);
+  drawGlow(ctx, 0, 0, hr * 1.35, CYAN, 0.26 * pulse);
+  ctx.rotate(time * 0.3);
+  ctx.strokeStyle = withAlpha(CYANISH, 0.65);
+  ctx.lineWidth = Math.max(1.2, R * 0.028);
+  ctx.setLineDash([hr * 0.32, hr * 0.18]);
+  ctx.beginPath();
+  ctx.arc(0, 0, hr * 1.48, 0, TAU);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // Cardinal sun rays.
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const inner = hr * 1.24;
+    const outer = hr * (i % 2 === 0 ? 1.82 : 1.56);
+    ctx.strokeStyle = withAlpha(i % 2 === 0 ? GOLD : MAGENTA, 0.68);
+    ctx.lineWidth = Math.max(1.1, R * 0.026);
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+    ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 function drawHalo(ctx: Ctx, look: Look, hr: number, color: string, scale: number, alpha: number): void {
   const { time, R } = look;
-  const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
+  const pulse = 0.5 + 0.5 * Math.sin(time * 3.0);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const cy = -hr * 1.16;
-  const rx = hr * 0.8 * scale;
-  const ry = hr * 0.2 * scale;
-  const tilt = Math.sin(time * 1.4) * 0.06;
-  ctx.save();
+  const cy = -hr * 1.18;
+  const rx = hr * 0.86 * scale;
+  const ry = hr * 0.22 * scale;
+  const tilt = Math.sin(time * 1.4) * 0.05;
   ctx.translate(0, cy);
   ctx.rotate(tilt);
-  drawGlow(ctx, 0, 0, rx * 1.55, color, (0.3 + pulse * 0.12) * alpha);
-  ctx.strokeStyle = withAlpha(color, (0.55 + pulse * 0.2) * alpha);
-  ctx.lineWidth = Math.max(2.4, R * 0.075);
+  drawGlow(ctx, 0, 0, rx * 1.45, color, (0.28 + pulse * 0.12) * alpha);
+  ctx.strokeStyle = withAlpha(color, (0.68 + pulse * 0.2) * alpha);
+  ctx.lineWidth = Math.max(2.0, R * 0.056);
   ctx.beginPath();
-  ctx.ellipse(0, 0, rx * 1.06, ry * 1.06, 0, 0, TAU);
+  ctx.ellipse(0, 0, rx * 1.08, ry * 1.08, 0, 0, TAU);
   ctx.stroke();
-  ctx.strokeStyle = withAlpha(WHITE, 0.9 * alpha);
-  ctx.lineWidth = Math.max(1.4, R * 0.04);
+  ctx.strokeStyle = withAlpha(WHITE, 0.92 * alpha);
+  ctx.lineWidth = Math.max(1.1, R * 0.028);
   ctx.beginPath();
   ctx.ellipse(0, 0, rx, ry, 0, 0, TAU);
   ctx.stroke();
+  drawTwinkle(ctx, -rx * 0.72, -ry * 0.2, R * 0.14, WHITE, 0.85 * alpha, time);
+  drawTwinkle(ctx, rx * 0.78, ry * 0.25, R * 0.12, GOLD, 0.85 * alpha, -time);
   ctx.restore();
-  ctx.restore();
-  void tierUnused;
 }
-const tierUnused = 0;
 
 function drawImpHorns(ctx: Ctx, look: Look, hr: number): void {
   const { R } = look;
-  for (const s of [-1, 1]) {
-    const g = cachedLinearGradient(ctx, `imp-horn-${s}`, s * hr * 0.45, -hr * 0.7, s * hr * 0.9, -hr * 1.3, [
-      [0, mixHex(look.secondary, VIOLET, 0.35)],
-      [0.6, mixHex(look.primary, VIOLET, 0.35)],
-      [1, lighten(look.gem, 0.2)],
+  for (const s of [-1, 1] as const) {
+    const g = cachedLinearGradient(ctx, `imp-horn-${s}`, s * hr * 0.42, -hr * 0.7, s * hr * 0.88, -hr * 1.36, [
+      [0, mixHex(look.secondary, VIOLET, 0.36)],
+      [0.58, mixHex(look.primary, VIOLET, 0.32)],
+      [1, lighten(look.gem, 0.28)],
     ]);
     ctx.beginPath();
-    ctx.moveTo(s * hr * 0.38, -hr * 0.76);
-    ctx.quadraticCurveTo(s * hr * 0.56, -hr * 1.08, s * hr * 0.9, -hr * 1.02);
-    ctx.quadraticCurveTo(s * hr * 0.84, -hr * 1.34, s * hr * 0.66, -hr * 1.36);
+    ctx.moveTo(s * hr * 0.36, -hr * 0.76);
+    ctx.quadraticCurveTo(s * hr * 0.56, -hr * 1.1, s * hr * 0.9, -hr * 1.04);
+    ctx.quadraticCurveTo(s * hr * 0.86, -hr * 1.38, s * hr * 0.66, -hr * 1.4);
     ctx.quadraticCurveTo(s * hr * 0.7, -hr * 1.02, s * hr * 0.7, -hr * 0.62);
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
-    ctx.strokeStyle = withAlpha(look.trail, 0.85);
-    ctx.lineWidth = Math.max(1.3, R * 0.045);
-    ctx.stroke();
-    // Tiny glow bead at the tip.
+    outline(ctx, look, 0.032, 0.88);
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, s * hr * 0.66, -hr * 1.36, R * 0.2, look.gem, 0.65);
+    drawGlow(ctx, s * hr * 0.66, -hr * 1.4, R * 0.2, look.gem, 0.62);
     ctx.restore();
   }
 }
 
 function drawCatEars(ctx: Ctx, look: Look, hr: number): void {
-  const { R, time } = look;
-  for (const s of [-1, 1]) {
+  const { time } = look;
+  for (const s of [-1, 1] as const) {
     const twitch = Math.sin(time * 2.6 + s * 1.3) * 0.05;
     ctx.save();
     ctx.translate(s * hr * 0.56, -hr * 0.72);
     ctx.rotate(s * twitch);
     ctx.translate(-s * hr * 0.56, hr * 0.72);
-    const g = cachedLinearGradient(ctx, 'cat-ear', s * hr * 0.4, -hr * 0.7, s * hr * 0.8, -hr * 1.4, [
+    const g = cachedLinearGradient(ctx, `cat-ear-${s}`, s * hr * 0.38, -hr * 0.7, s * hr * 0.82, -hr * 1.44, [
       [0, look.primary],
-      [0.6, mixHex(look.primary, EMBER, 0.25)],
-      [1, lighten(look.primary, 0.25)],
+      [0.58, mixHex(look.primary, EMBER, 0.25)],
+      [1, lighten(look.primary, 0.32)],
     ]);
     ctx.beginPath();
-    ctx.moveTo(s * hr * 0.26, -hr * 0.78);
-    ctx.quadraticCurveTo(s * hr * 0.42, -hr * 1.24, s * hr * 0.72, -hr * 1.44);
-    ctx.quadraticCurveTo(s * hr * 1.0, -hr * 1.05, s * hr * 0.93, -hr * 0.52);
-    ctx.quadraticCurveTo(s * hr * 0.62, -hr * 0.72, s * hr * 0.26, -hr * 0.78);
+    ctx.moveTo(s * hr * 0.24, -hr * 0.76);
+    ctx.quadraticCurveTo(s * hr * 0.42, -hr * 1.26, s * hr * 0.74, -hr * 1.46);
+    ctx.quadraticCurveTo(s * hr * 1.02, -hr * 1.04, s * hr * 0.92, -hr * 0.5);
+    ctx.quadraticCurveTo(s * hr * 0.6, -hr * 0.7, s * hr * 0.24, -hr * 0.76);
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
-    outline(ctx, look, 0.055);
-    // Inner ear.
+    outline(ctx, look, 0.032, 0.86);
     ctx.beginPath();
-    ctx.moveTo(s * hr * 0.44, -hr * 0.82);
-    ctx.quadraticCurveTo(s * hr * 0.56, -hr * 1.08, s * hr * 0.7, -hr * 1.22);
-    ctx.quadraticCurveTo(s * hr * 0.84, -hr * 1.0, s * hr * 0.82, -hr * 0.7);
+    ctx.moveTo(s * hr * 0.42, -hr * 0.8);
+    ctx.quadraticCurveTo(s * hr * 0.56, -hr * 1.1, s * hr * 0.71, -hr * 1.24);
+    ctx.quadraticCurveTo(s * hr * 0.85, -hr * 0.98, s * hr * 0.82, -hr * 0.68);
     ctx.closePath();
-    ctx.fillStyle = withAlpha(PINK, 0.85);
+    ctx.fillStyle = cachedLinearGradient(ctx, `cat-inner-${s}`, 0, -hr * 1.2, 0, -hr * 0.68, [
+      [0, lighten(PINK, 0.25)], [1, mixHex(PINK, look.secondary, 0.25)],
+    ]);
     ctx.fill();
     ctx.restore();
   }
-  void R;
 }
 
 function drawBunnyEars(ctx: Ctx, look: Look, hr: number): void {
-  const { R, time } = look;
-  for (const s of [-1, 1]) {
-    const bend = Math.sin(time * 2.4 + (s > 0 ? 0 : 1.2)) * hr * 0.16;
-    const sway = Math.sin(time * 2.0 + s) * 0.08;
+  const { time } = look;
+  for (const s of [-1, 1] as const) {
+    const bend = Math.sin(time * 2.4 + (s > 0 ? 0 : 1.2)) * hr * 0.14;
+    const sway = Math.sin(time * 2.0 + s) * 0.07;
     ctx.save();
-    ctx.translate(s * hr * 0.36, -hr * 0.76);
-    ctx.rotate(s * (0.12 + sway));
-    const g = cachedLinearGradient(ctx, 'bunny-ear', 0, 0, 0, -hr * 1.5, [
+    ctx.translate(s * hr * 0.36, -hr * 0.74);
+    ctx.rotate(s * (0.14 + sway));
+    const g = cachedLinearGradient(ctx, 'bunny-ear', 0, 0, 0, -hr * 1.54, [
       [0, look.primary],
-      [0.65, mixHex(look.primary, WHITE, 0.22)],
-      [1, lighten(look.primary, 0.4)],
+      [0.62, mixHex(look.primary, WHITE, 0.28)],
+      [1, lighten(look.primary, 0.44)],
     ]);
     ctx.beginPath();
     ctx.moveTo(-hr * 0.2, 0);
-    ctx.bezierCurveTo(-hr * 0.3, -hr * 0.6, -hr * 0.12 + bend * 0.5, -hr * 1.24, s * hr * 0.08 + bend, -hr * 1.48);
-    ctx.bezierCurveTo(hr * 0.22 + bend, -hr * 1.22, hr * 0.3, -hr * 0.56, hr * 0.2, 0);
+    ctx.bezierCurveTo(-hr * 0.3, -hr * 0.62, -hr * 0.12 + bend * 0.5, -hr * 1.28, s * hr * 0.08 + bend, -hr * 1.52);
+    ctx.bezierCurveTo(hr * 0.22 + bend, -hr * 1.26, hr * 0.3, -hr * 0.58, hr * 0.2, 0);
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
-    outline(ctx, look, 0.055);
-    // Inner ear.
+    outline(ctx, look, 0.032, 0.84);
     ctx.beginPath();
     ctx.moveTo(-hr * 0.09, -hr * 0.12);
-    ctx.bezierCurveTo(-hr * 0.15, -hr * 0.56, -hr * 0.04 + bend * 0.5, -hr * 1.02, s * hr * 0.06 + bend * 0.8, -hr * 1.26);
-    ctx.bezierCurveTo(hr * 0.14 + bend * 0.8, -hr * 1.0, hr * 0.17, -hr * 0.52, hr * 0.09, -hr * 0.12);
+    ctx.bezierCurveTo(-hr * 0.15, -hr * 0.58, -hr * 0.04 + bend * 0.5, -hr * 1.06, s * hr * 0.06 + bend * 0.8, -hr * 1.3);
+    ctx.bezierCurveTo(hr * 0.14 + bend * 0.8, -hr * 1.04, hr * 0.17, -hr * 0.54, hr * 0.09, -hr * 0.12);
     ctx.closePath();
-    ctx.fillStyle = withAlpha(PINK, 0.8);
+    ctx.fillStyle = withAlpha(lighten(PINK, 0.16), 0.86);
     ctx.fill();
     ctx.restore();
   }
-  void R;
 }
 
 function drawDragonHorns(ctx: Ctx, look: Look, hr: number): void {
   const { R } = look;
-  // Swept-back horns.
-  for (const s of [-1, 1]) {
-    const g = cachedLinearGradient(ctx, 'dragon-horn', s * hr * 0.36, -hr * 0.7, s * hr * 1.05, -hr * 1.35, [
+  for (const s of [-1, 1] as const) {
+    const g = cachedLinearGradient(ctx, `dragon-horn-${s}`, s * hr * 0.36, -hr * 0.7, s * hr * 1.1, -hr * 1.44, [
       [0, look.primary],
-      [0.5, mixHex(look.primary, GOLD, 0.4)],
-      [1, lighten(look.gem, 0.15)],
+      [0.45, mixHex(look.primary, GOLD, 0.45)],
+      [1, lighten(look.gem, 0.22)],
     ]);
     ctx.beginPath();
     ctx.moveTo(s * hr * 0.34, -hr * 0.76);
-    ctx.quadraticCurveTo(s * hr * 0.86, -hr * 0.98, s * hr * 1.12, -hr * 1.4);
-    ctx.quadraticCurveTo(s * hr * 0.92, -hr * 1.16, s * hr * 0.84, -hr * 0.96);
-    ctx.quadraticCurveTo(s * hr * 0.72, -hr * 0.78, s * hr * 0.6, -hr * 0.6);
+    ctx.quadraticCurveTo(s * hr * 0.88, -hr * 1.0, s * hr * 1.18, -hr * 1.48);
+    ctx.quadraticCurveTo(s * hr * 0.94, -hr * 1.2, s * hr * 0.86, -hr * 0.98);
+    ctx.quadraticCurveTo(s * hr * 0.74, -hr * 0.78, s * hr * 0.6, -hr * 0.6);
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
-    ctx.strokeStyle = withAlpha(WHITE, 0.85);
-    ctx.lineWidth = Math.max(1.3, R * 0.045);
+    strokeRefined(ctx, look.secondary, GOLD, R, 0.028, 0.8);
+    ctx.strokeStyle = withAlpha(WHITE, 0.78);
+    ctx.lineWidth = Math.max(0.9, R * 0.022);
     ctx.stroke();
   }
-  // Cheek fins / frills.
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     const flap = Math.sin(look.time * 5 + s) * 0.06;
     ctx.save();
-    ctx.translate(s * hr * 0.94, hr * 0.16);
-    ctx.rotate(s * (0.35 + flap));
+    ctx.translate(s * hr * 0.92, hr * 0.16);
+    ctx.rotate(s * (0.36 + flap));
     ctx.beginPath();
     ctx.moveTo(0, -hr * 0.22);
-    ctx.quadraticCurveTo(s * hr * 0.34, -hr * 0.34, s * hr * 0.44, -hr * 0.06);
-    ctx.quadraticCurveTo(s * hr * 0.24, hr * 0.0, s * hr * 0.36, hr * 0.24);
+    ctx.quadraticCurveTo(s * hr * 0.36, -hr * 0.34, s * hr * 0.46, -hr * 0.06);
+    ctx.quadraticCurveTo(s * hr * 0.24, 0, s * hr * 0.38, hr * 0.24);
     ctx.quadraticCurveTo(s * hr * 0.12, hr * 0.22, 0, hr * 0.34);
     ctx.closePath();
-    ctx.fillStyle = withAlpha(mixHex(look.primary, EMBER, 0.3), 0.92);
+    ctx.fillStyle = withAlpha(mixHex(look.primary, EMBER, 0.28), 0.92);
     ctx.fill();
-    ctx.strokeStyle = withAlpha(look.trail, 0.8);
-    ctx.lineWidth = Math.max(1.2, R * 0.04);
-    ctx.stroke();
+    outline(ctx, look, 0.028, 0.84);
     ctx.restore();
   }
-  // Tiny snout ridge scale on forehead.
+  ctx.fillStyle = withAlpha(look.gem, 0.92);
   ctx.beginPath();
-  diamondPath(ctx, 0, -hr * 0.56, hr * 0.12, hr * 0.16);
-  ctx.fillStyle = withAlpha(look.gem, 0.9);
+  diamondPath(ctx, 0, -hr * 0.56, hr * 0.11, hr * 0.15);
   ctx.fill();
 }
 
 function drawPhoenixCrest(ctx: Ctx, look: Look, hr: number): void {
   const { R, time } = look;
-  const layers = PHOENIX_CREST;
-  for (let i = 0; i < layers.length; i++) {
-    const L = layers[i]!;
-    const sway = Math.sin(time * 4.2 + L.phase) * 0.14;
-    const g = cachedLinearGradient(ctx, `crest-${i}`, 0, -hr * 2.0, 0, -hr * 0.6, [
+  for (let i = 0; i < PHOENIX_CREST.length; i++) {
+    const L = PHOENIX_CREST[i]!;
+    const sway = Math.sin(time * 4.2 + L.phase) * 0.12;
+    const g = cachedLinearGradient(ctx, `crest-${i}`, 0, -hr * 2.1, 0, -hr * 0.6, [
       [0, WHITE],
-      [0.32, GOLD],
-      [0.7, EMBER],
-      [1, look.primary],
+      [0.3, GOLD],
+      [0.68, EMBER],
+      [1, BLOOD],
     ]);
     ctx.beginPath();
     ctx.moveTo(hr * (L.x - L.w * 0.5), -hr * 0.72);
@@ -320,189 +342,177 @@ function drawPhoenixCrest(ctx: Ctx, look: Look, hr: number): void {
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
-    ctx.strokeStyle = withAlpha(WHITE, 0.9);
-    ctx.lineWidth = Math.max(1.3, R * 0.045);
+    ctx.strokeStyle = withAlpha(WHITE, 0.85);
+    ctx.lineWidth = Math.max(0.95, R * 0.028);
     ctx.stroke();
   }
-  // Golden cheek feather tufts.
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, s * hr * 0.86, hr * 0.12, R * 0.28, GOLD, 0.45);
+    drawGlow(ctx, s * hr * 0.86, hr * 0.12, R * 0.28, GOLD, 0.44);
     ctx.restore();
     ctx.beginPath();
-    ctx.moveTo(s * hr * 0.9, hr * 0.1);
-    ctx.quadraticCurveTo(s * hr * 1.28, hr * 0.06, s * hr * 1.36, hr * 0.34);
-    ctx.quadraticCurveTo(s * hr * 1.1, hr * 0.3, s * hr * 0.94, hr * 0.4);
+    ctx.moveTo(s * hr * 0.88, hr * 0.1);
+    ctx.quadraticCurveTo(s * hr * 1.32, hr * 0.04, s * hr * 1.38, hr * 0.34);
+    ctx.quadraticCurveTo(s * hr * 1.1, hr * 0.3, s * hr * 0.92, hr * 0.4);
     ctx.closePath();
-    ctx.fillStyle = withAlpha(GOLD, 0.92);
+    ctx.fillStyle = withAlpha(GOLD, 0.94);
     ctx.fill();
-    ctx.strokeStyle = withAlpha(WHITE, 0.8);
-    ctx.lineWidth = Math.max(1.1, R * 0.035);
+    ctx.strokeStyle = withAlpha(WHITE, 0.78);
+    ctx.lineWidth = Math.max(0.9, R * 0.024);
     ctx.stroke();
   }
 }
 
 function drawCrown(ctx: Ctx, look: Look, hr: number): void {
   const { R, time } = look;
-  const g = cachedLinearGradient(ctx, 'god-crown', 0, -hr * 1.5, 0, -hr * 0.62, [
-    [0, lighten(look.gem, 0.3)],
-    [0.4, look.primary],
-    [0.8, look.secondary],
-    [1, darken(look.secondary, 0.2)],
+  const g = cachedLinearGradient(ctx, 'god-crown', 0, -hr * 1.62, 0, -hr * 0.62, [
+    [0, lighten(look.gem, 0.35)],
+    [0.36, look.primary],
+    [0.74, mixHex(VIOLET, look.secondary, 0.5)],
+    [1, darken(look.secondary, 0.22)],
   ]);
   ctx.beginPath();
-  ctx.moveTo(-hr * 0.66, -hr * 0.68);
-  ctx.lineTo(-hr * 0.86, -hr * 1.3);
-  ctx.lineTo(-hr * 0.4, -hr * 0.98);
-  ctx.lineTo(-hr * 0.26, -hr * 1.5);
-  ctx.lineTo(0, -hr * 1.08);
-  ctx.lineTo(hr * 0.26, -hr * 1.5);
-  ctx.lineTo(hr * 0.4, -hr * 0.98);
-  ctx.lineTo(hr * 0.86, -hr * 1.3);
-  ctx.lineTo(hr * 0.66, -hr * 0.68);
-  ctx.quadraticCurveTo(0, -hr * 0.52, -hr * 0.66, -hr * 0.68);
+  ctx.moveTo(-hr * 0.68, -hr * 0.68);
+  ctx.lineTo(-hr * 0.92, -hr * 1.36);
+  ctx.lineTo(-hr * 0.42, -hr * 1.0);
+  ctx.lineTo(-hr * 0.28, -hr * 1.58);
+  ctx.lineTo(0, -hr * 1.12);
+  ctx.lineTo(hr * 0.28, -hr * 1.58);
+  ctx.lineTo(hr * 0.42, -hr * 1.0);
+  ctx.lineTo(hr * 0.92, -hr * 1.36);
+  ctx.lineTo(hr * 0.68, -hr * 0.68);
+  ctx.quadraticCurveTo(0, -hr * 0.52, -hr * 0.68, -hr * 0.68);
   ctx.closePath();
   ctx.fillStyle = g;
   ctx.fill();
-  ctx.strokeStyle = withAlpha(WHITE, 0.92);
-  ctx.lineWidth = Math.max(1.6, R * 0.05);
+  ctx.strokeStyle = withAlpha(WHITE, 0.94);
+  ctx.lineWidth = Math.max(1.2, R * 0.032);
   ctx.lineJoin = 'round';
   ctx.stroke();
-  // Jewels at tips + band gems.
-  const tips = CROWN_TIPS;
+
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  for (let i = 0; i < tips.length; i++) {
-    const [tx, ty] = tips[i]!;
-    drawGlow(ctx, tx * hr, ty * hr, R * 0.17, i % 2 ? CYANISH : look.gem, 0.8 + Math.sin(time * 5 + i) * 0.12);
-    ctx.fillStyle = i % 2 ? CYANISH : look.gem;
+  for (let i = 0; i < CROWN_TIPS.length; i++) {
+    const [tx, ty] = CROWN_TIPS[i]!;
+    drawGlow(ctx, tx * hr, ty * hr, R * 0.2, i % 2 ? CYANISH : look.gem, 0.8 + Math.sin(time * 5 + i) * 0.12);
+    ctx.fillStyle = i % 2 ? CYANISH : WHITE;
     ctx.beginPath();
-    circlePath(ctx, tx * hr, ty * hr, hr * 0.075);
+    circlePath(ctx, tx * hr, ty * hr, hr * 0.07);
     ctx.fill();
   }
-  // Floating third-eye star above the crown.
-  const bob = Math.sin(time * 2.6) * hr * 0.08;
-  drawGlow(ctx, 0, -hr * 1.72 + bob, R * 0.38, look.gem, 0.8);
-  ctx.fillStyle = WHITE;
-  ctx.beginPath();
-  starPath(ctx, 0, -hr * 1.72 + bob, 4, hr * 0.22, hr * 0.075, time * 0.9);
-  ctx.fill();
+  const bob = Math.sin(time * 2.5) * hr * 0.08;
+  drawGlow(ctx, 0, -hr * 1.82 + bob, R * 0.42, look.gem, 0.82);
+  drawTwinkle(ctx, 0, -hr * 1.82 + bob, hr * 0.34, WHITE, 0.96, time * 0.8);
   ctx.restore();
-  // Band.
-  ctx.fillStyle = withAlpha(GOLD, 0.92);
-  roundRect(ctx, -hr * 0.62, -hr * 0.74, hr * 1.24, hr * 0.14, hr * 0.07);
+
+  ctx.fillStyle = cachedLinearGradient(ctx, 'crown-band', -hr * 0.6, -hr * 0.74, hr * 0.6, -hr * 0.6, [
+    [0, darken(GOLD, 0.2)], [0.5, lighten(GOLD, 0.32)], [1, darken(GOLD, 0.2)],
+  ]);
+  roundRect(ctx, -hr * 0.64, -hr * 0.74, hr * 1.28, hr * 0.14, hr * 0.07);
   ctx.fill();
   ctx.fillStyle = CYANISH;
   ctx.beginPath();
-  diamondPath(ctx, 0, -hr * 0.67, hr * 0.1, hr * 0.11);
+  diamondPath(ctx, 0, -hr * 0.67, hr * 0.095, hr * 0.11);
   ctx.fill();
 }
 
 function drawKnightHelm(ctx: Ctx, look: Look, hr: number): void {
   const { R } = look;
-  const metal = cachedLinearGradient(ctx, 'knight-helm', -hr, -hr * 1.1, hr, hr * 0.2, [
-    [0, lighten(look.primary, 0.55)],
-    [0.35, look.primary],
-    [0.72, mixHex(look.primary, look.secondary, 0.55)],
-    [1, darken(look.secondary, 0.15)],
+  const metal = cachedLinearGradient(ctx, 'knight-helm', -hr, -hr * 1.12, hr, hr * 0.2, [
+    [0, lighten(look.primary, 0.62)],
+    [0.34, look.primary],
+    [0.72, mixHex(look.primary, look.secondary, 0.56)],
+    [1, darken(look.secondary, 0.18)],
   ]);
-  // Dome (open face below the brow, cheek guards on the sides).
   ctx.beginPath();
-  ctx.moveTo(-hr * 0.98, -hr * 0.16);
-  ctx.quadraticCurveTo(-hr * 1.1, -hr * 1.06, 0, -hr * 1.1);
-  ctx.quadraticCurveTo(hr * 1.1, -hr * 1.06, hr * 0.98, -hr * 0.16);
-  ctx.quadraticCurveTo(hr * 0.62, -hr * 0.34, hr * 0.22, -hr * 0.3);
+  ctx.moveTo(-hr * 0.96, -hr * 0.16);
+  ctx.quadraticCurveTo(-hr * 1.08, -hr * 1.06, 0, -hr * 1.1);
+  ctx.quadraticCurveTo(hr * 1.08, -hr * 1.06, hr * 0.96, -hr * 0.16);
+  ctx.quadraticCurveTo(hr * 0.6, -hr * 0.34, hr * 0.22, -hr * 0.3);
   ctx.lineTo(0, -hr * 0.04);
   ctx.lineTo(-hr * 0.22, -hr * 0.3);
-  ctx.quadraticCurveTo(-hr * 0.62, -hr * 0.34, -hr * 0.98, -hr * 0.16);
+  ctx.quadraticCurveTo(-hr * 0.6, -hr * 0.34, -hr * 0.96, -hr * 0.16);
   ctx.closePath();
   ctx.fillStyle = metal;
   ctx.fill();
-  outline(ctx, look, 0.06);
-  // Center ridge.
-  ctx.strokeStyle = withAlpha(WHITE, 0.75);
-  ctx.lineWidth = Math.max(1.4, R * 0.045);
+  outline(ctx, look, 0.036, 0.86);
+  ctx.strokeStyle = withAlpha(WHITE, 0.78);
+  ctx.lineWidth = Math.max(1.1, R * 0.032);
   ctx.beginPath();
-  ctx.moveTo(0, -hr * 1.08);
+  ctx.moveTo(0, -hr * 1.06);
   ctx.lineTo(0, -hr * 0.2);
   ctx.stroke();
-  // Gold brow band.
   ctx.strokeStyle = withAlpha(GOLD, 0.95);
-  ctx.lineWidth = Math.max(2, R * 0.06);
+  ctx.lineWidth = Math.max(1.6, R * 0.048);
   ctx.beginPath();
-  ctx.moveTo(-hr * 0.94, -hr * 0.22);
-  ctx.quadraticCurveTo(-hr * 0.56, -hr * 0.4, -hr * 0.2, -hr * 0.34);
-  ctx.moveTo(hr * 0.94, -hr * 0.22);
-  ctx.quadraticCurveTo(hr * 0.56, -hr * 0.4, hr * 0.2, -hr * 0.34);
+  ctx.moveTo(-hr * 0.92, -hr * 0.22);
+  ctx.quadraticCurveTo(-hr * 0.54, -hr * 0.4, -hr * 0.2, -hr * 0.34);
+  ctx.moveTo(hr * 0.92, -hr * 0.22);
+  ctx.quadraticCurveTo(hr * 0.54, -hr * 0.4, hr * 0.2, -hr * 0.34);
   ctx.stroke();
-  // Cheek guards.
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     ctx.beginPath();
-    ctx.moveTo(s * hr * 0.96, -hr * 0.22);
-    ctx.quadraticCurveTo(s * hr * 1.04, hr * 0.3, s * hr * 0.78, hr * 0.46);
+    ctx.moveTo(s * hr * 0.94, -hr * 0.22);
+    ctx.quadraticCurveTo(s * hr * 1.02, hr * 0.3, s * hr * 0.76, hr * 0.46);
     ctx.quadraticCurveTo(s * hr * 0.64, hr * 0.2, s * hr * 0.72, -hr * 0.14);
     ctx.closePath();
-    ctx.fillStyle = mixHex(look.primary, look.secondary, 0.45);
+    ctx.fillStyle = mixHex(look.primary, look.secondary, 0.44);
     ctx.fill();
-    outline(ctx, look, 0.045, 0.85);
+    outline(ctx, look, 0.03, 0.84);
     ctx.fillStyle = look.gem;
     ctx.beginPath();
-    circlePath(ctx, s * hr * 0.83, hr * 0.02, hr * 0.075);
+    circlePath(ctx, s * hr * 0.82, hr * 0.02, hr * 0.07);
     ctx.fill();
   }
-  // Forehead gem.
   ctx.fillStyle = look.gem;
   ctx.beginPath();
   diamondPath(ctx, 0, -hr * 0.6, hr * 0.11, hr * 0.15);
   ctx.fill();
-  ctx.strokeStyle = withAlpha(WHITE, 0.85);
-  ctx.lineWidth = Math.max(1.1, R * 0.032);
+  ctx.strokeStyle = withAlpha(WHITE, 0.86);
+  ctx.lineWidth = Math.max(0.95, R * 0.026);
   ctx.stroke();
 }
 
-function drawPlume(ctx: Ctx, look: Look, hr: number, behind: boolean): void {
-  if (!behind) return;
+function drawPlume(ctx: Ctx, look: Look, hr: number): void {
   const { R, time } = look;
-  const sway = Math.sin(time * 3.4) * 0.16 + Math.sin(time * 7.1) * 0.05;
+  const sway = Math.sin(time * 3.4) * 0.16 + Math.sin(time * 7.1) * 0.04;
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  drawGlow(ctx, hr * 0.1, -hr * 1.5, R * 0.36, look.trail, 0.45);
+  drawGlow(ctx, hr * 0.12, -hr * 1.52, R * 0.38, look.trail, 0.44);
   ctx.restore();
   ctx.beginPath();
   ctx.moveTo(-hr * 0.06, -hr * 0.98);
-  ctx.bezierCurveTo(-hr * 0.1, -hr * 1.5, hr * (0.3 + sway), -hr * 1.78, hr * (0.66 + sway), -hr * 1.64);
-  ctx.bezierCurveTo(hr * (0.5 + sway), -hr * 1.48, hr * (0.56 + sway), -hr * 1.3, hr * 0.22, -hr * 1.16);
+  ctx.bezierCurveTo(-hr * 0.1, -hr * 1.52, hr * (0.34 + sway), -hr * 1.84, hr * (0.72 + sway), -hr * 1.68);
+  ctx.bezierCurveTo(hr * (0.52 + sway), -hr * 1.48, hr * (0.58 + sway), -hr * 1.3, hr * 0.22, -hr * 1.16);
   ctx.bezierCurveTo(hr * 0.16, -hr * 1.04, hr * 0.08, -hr * 0.94, -hr * 0.06, -hr * 0.98);
   ctx.closePath();
-  const g = cachedLinearGradient(ctx, 'plume', 0, -hr * 1.8, hr * 0.6, -hr * 1.0, [
-    [0, lighten(look.trail, 0.35)],
+  ctx.fillStyle = cachedLinearGradient(ctx, 'plume', 0, -hr * 1.84, hr * 0.6, -hr * 1.0, [
+    [0, lighten(look.trail, 0.38)],
     [0.5, look.primary],
     [1, look.secondary],
   ]);
-  ctx.fillStyle = g;
   ctx.fill();
-  outline(ctx, look, 0.045, 0.85);
+  outline(ctx, look, 0.03, 0.8);
 }
 
 function drawSamuraiBack(ctx: Ctx, look: Look, hr: number): void {
   if (look.evo.traits.headgear !== 'samuraiHelm') return;
-  // Shikoro neck-guard plates fanning out at the sides.
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     for (let i = 0; i < 3; i++) {
       const y = -hr * 0.18 + i * hr * 0.22;
-      const w = hr * (0.36 + i * 0.075);
+      const w = hr * (0.38 + i * 0.075);
       ctx.beginPath();
-      ctx.moveTo(s * hr * 0.82, y);
-      ctx.lineTo(s * (hr * 0.82 + w), y + hr * 0.08);
-      ctx.lineTo(s * (hr * 0.82 + w * 0.92), y + hr * 0.2);
-      ctx.lineTo(s * hr * 0.78, y + hr * 0.16);
+      ctx.moveTo(s * hr * 0.8, y);
+      ctx.lineTo(s * (hr * 0.8 + w), y + hr * 0.08);
+      ctx.lineTo(s * (hr * 0.8 + w * 0.92), y + hr * 0.2);
+      ctx.lineTo(s * hr * 0.76, y + hr * 0.16);
       ctx.closePath();
-      ctx.fillStyle = i === 0 ? mixHex(look.primary, look.secondary, 0.35)
+      ctx.fillStyle = i === 0 ? mixHex(look.primary, look.secondary, 0.32)
         : i === 1 ? mixHex(look.secondary, look.primary, 0.25) : look.secondary;
       ctx.fill();
-      ctx.strokeStyle = withAlpha(GOLD, 0.8);
-      ctx.lineWidth = Math.max(1.1, look.R * 0.035);
+      ctx.strokeStyle = withAlpha(GOLD, 0.84);
+      ctx.lineWidth = Math.max(0.95, look.R * 0.026);
       ctx.stroke();
     }
   }
@@ -510,12 +520,11 @@ function drawSamuraiBack(ctx: Ctx, look: Look, hr: number): void {
 
 function drawSamuraiHelm(ctx: Ctx, look: Look, hr: number): void {
   const { R, time } = look;
-  // Bowl.
   const bowl = cachedLinearGradient(ctx, 'kabuto', -hr * 0.8, -hr * 1.15, hr * 0.8, -hr * 0.1, [
-    [0, lighten(look.primary, 0.45)],
-    [0.4, look.primary],
-    [0.8, mixHex(look.primary, look.secondary, 0.6)],
-    [1, darken(look.secondary, 0.2)],
+    [0, lighten(look.primary, 0.42)],
+    [0.38, look.primary],
+    [0.74, mixHex(look.primary, look.secondary, 0.6)],
+    [1, darken(look.secondary, 0.22)],
   ]);
   ctx.beginPath();
   ctx.moveTo(-hr * 0.96, -hr * 0.24);
@@ -525,17 +534,15 @@ function drawSamuraiHelm(ctx: Ctx, look: Look, hr: number): void {
   ctx.closePath();
   ctx.fillStyle = bowl;
   ctx.fill();
-  outline(ctx, look, 0.06);
-  // Bowl ribs.
-  ctx.strokeStyle = withAlpha(WHITE, 0.35);
-  ctx.lineWidth = Math.max(1, R * 0.03);
+  outline(ctx, look, 0.036, 0.88);
+  ctx.strokeStyle = withAlpha(WHITE, 0.32);
+  ctx.lineWidth = Math.max(0.85, R * 0.022);
   for (let i = -2; i <= 2; i++) {
     ctx.beginPath();
     ctx.moveTo(i * hr * 0.08, -hr * 1.04);
     ctx.quadraticCurveTo(i * hr * 0.24, -hr * 0.72, i * hr * 0.4, -hr * 0.42);
     ctx.stroke();
   }
-  // Brim (mabizashi) + gold trim.
   ctx.beginPath();
   ctx.moveTo(-hr * 1.02, -hr * 0.3);
   ctx.quadraticCurveTo(0, -hr * 0.62, hr * 1.02, -hr * 0.3);
@@ -544,40 +551,39 @@ function drawSamuraiHelm(ctx: Ctx, look: Look, hr: number): void {
   ctx.fillStyle = mixHex(look.secondary, GOLD, 0.35);
   ctx.fill();
   ctx.strokeStyle = withAlpha(GOLD, 0.95);
-  ctx.lineWidth = Math.max(1.6, R * 0.05);
+  ctx.lineWidth = Math.max(1.2, R * 0.038);
   ctx.stroke();
-  // Kuwagata: big golden crescent horns.
-  const sway = Math.sin(time * 2.2) * 0.03;
-  for (const s of [-1, 1]) {
+
+  const sway = Math.sin(time * 2.2) * 0.028;
+  for (const s of [-1, 1] as const) {
     ctx.save();
     ctx.translate(0, -hr * 0.92);
     ctx.rotate(sway);
-    const g = cachedLinearGradient(ctx, 'kuwagata', 0, -hr * 0.8, s * hr * 1.2, -hr * 0.3, [
+    const g = cachedLinearGradient(ctx, `kuwagata-${s}`, 0, -hr * 0.86, s * hr * 1.28, -hr * 0.28, [
       [0, WHITE],
-      [0.3, GOLD],
+      [0.28, GOLD],
       [0.7, EMBER],
       [1, mixHex(EMBER, look.primary, 0.4)],
     ]);
     ctx.beginPath();
     ctx.moveTo(s * hr * 0.12, hr * 0.02);
-    ctx.quadraticCurveTo(s * hr * 0.42, -hr * 0.5, s * hr * 1.24, -hr * 0.86);
-    ctx.quadraticCurveTo(s * hr * 0.92, -hr * 0.34, s * hr * 0.86, hr * 0.12);
+    ctx.quadraticCurveTo(s * hr * 0.44, -hr * 0.54, s * hr * 1.32, -hr * 0.92);
+    ctx.quadraticCurveTo(s * hr * 0.94, -hr * 0.36, s * hr * 0.88, hr * 0.12);
     ctx.quadraticCurveTo(s * hr * 0.6, -hr * 0.1, s * hr * 0.2, hr * 0.14);
     ctx.closePath();
     ctx.fillStyle = g;
     ctx.fill();
     ctx.strokeStyle = withAlpha(WHITE, 0.9);
-    ctx.lineWidth = Math.max(1.3, R * 0.045);
+    ctx.lineWidth = Math.max(1.0, R * 0.03);
     ctx.stroke();
     ctx.restore();
   }
-  // Center crest disc.
-  ctx.fillStyle = mixHex(GOLD, WHITE, 0.2);
+  ctx.fillStyle = mixHex(GOLD, WHITE, 0.24);
   ctx.beginPath();
-  circlePath(ctx, 0, -hr * 0.84, hr * 0.16);
+  circlePath(ctx, 0, -hr * 0.84, hr * 0.155);
   ctx.fill();
   ctx.strokeStyle = withAlpha(look.secondary, 0.9);
-  ctx.lineWidth = Math.max(1.2, R * 0.04);
+  ctx.lineWidth = Math.max(1.0, R * 0.028);
   ctx.stroke();
   ctx.fillStyle = look.gem;
   ctx.beginPath();
@@ -587,40 +593,36 @@ function drawSamuraiHelm(ctx: Ctx, look: Look, hr: number): void {
 
 function drawWizardHat(ctx: Ctx, look: Look, hr: number): void {
   const { R, time } = look;
-  const tilt = -0.14 + Math.sin(time * 1.3) * 0.025;
+  const tilt = -0.14 + Math.sin(time * 1.3) * 0.022;
   ctx.save();
   ctx.translate(0, -hr * 0.34);
   ctx.rotate(tilt);
   ctx.translate(0, hr * 0.34);
-  // Brim.
-  const brim = cachedLinearGradient(ctx, 'wiz-brim', -hr * 1.5, -hr * 0.8, hr * 1.5, -hr * 0.1, [
-    [0, lighten(look.primary, 0.3)],
-    [0.5, look.primary],
-    [1, darken(look.secondary, 0.15)],
+  const brim = cachedLinearGradient(ctx, 'wiz-brim', -hr * 1.56, -hr * 0.8, hr * 1.56, -hr * 0.1, [
+    [0, lighten(look.primary, 0.32)],
+    [0.48, look.primary],
+    [1, darken(look.secondary, 0.18)],
   ]);
   ctx.beginPath();
-  ctx.ellipse(0, -hr * 0.5, hr * 1.56, hr * 0.4, 0, 0, TAU);
+  ctx.ellipse(0, -hr * 0.5, hr * 1.58, hr * 0.4, 0, 0, TAU);
   ctx.fillStyle = brim;
   ctx.fill();
-  outline(ctx, look, 0.06);
-  // Cone with bent tip.
+  outline(ctx, look, 0.034, 0.86);
   const tipSway = Math.sin(time * 2.1) * hr * 0.12;
   ctx.beginPath();
   ctx.moveTo(-hr * 0.62, -hr * 0.56);
-  ctx.quadraticCurveTo(-hr * 0.42, -hr * 1.5, hr * 0.12 + tipSway, -hr * 2.02);
-  ctx.quadraticCurveTo(hr * 0.56 + tipSway, -hr * 2.16, hr * 0.72 + tipSway, -hr * 1.84);
+  ctx.quadraticCurveTo(-hr * 0.42, -hr * 1.52, hr * 0.14 + tipSway, -hr * 2.06);
+  ctx.quadraticCurveTo(hr * 0.58 + tipSway, -hr * 2.2, hr * 0.74 + tipSway, -hr * 1.88);
   ctx.quadraticCurveTo(hr * 0.44 + tipSway, -hr * 1.78, hr * 0.42, -hr * 1.3);
   ctx.quadraticCurveTo(hr * 0.5, -hr * 0.8, hr * 0.62, -hr * 0.56);
   ctx.closePath();
-  const cone = cachedLinearGradient(ctx, 'wiz-cone', -hr * 0.5, -hr * 1.9, hr * 0.6, -hr * 0.5, [
-    [0, lighten(look.primary, 0.35)],
+  ctx.fillStyle = cachedLinearGradient(ctx, 'wiz-cone', -hr * 0.5, -hr * 1.9, hr * 0.6, -hr * 0.5, [
+    [0, lighten(look.primary, 0.36)],
     [0.45, look.primary],
     [1, look.secondary],
   ]);
-  ctx.fillStyle = cone;
   ctx.fill();
-  outline(ctx, look, 0.06);
-  // Hat band + buckle.
+  outline(ctx, look, 0.034, 0.86);
   ctx.beginPath();
   ctx.moveTo(-hr * 0.62, -hr * 0.58);
   ctx.quadraticCurveTo(0, -hr * 0.36, hr * 0.62, -hr * 0.58);
@@ -629,76 +631,59 @@ function drawWizardHat(ctx: Ctx, look: Look, hr: number): void {
   ctx.closePath();
   ctx.fillStyle = withAlpha(mixHex(GOLD, EMBER, 0.25), 0.95);
   ctx.fill();
-  ctx.strokeStyle = withAlpha(WHITE, 0.6);
-  ctx.lineWidth = Math.max(1.1, R * 0.032);
-  ctx.stroke();
   ctx.fillStyle = look.gem;
   ctx.beginPath();
-  diamondPath(ctx, 0, -hr * 0.66, hr * 0.12, hr * 0.15);
+  diamondPath(ctx, 0, -hr * 0.66, hr * 0.115, hr * 0.145);
   ctx.fill();
   ctx.strokeStyle = withAlpha(WHITE, 0.9);
-  ctx.lineWidth = Math.max(1.1, R * 0.03);
+  ctx.lineWidth = Math.max(0.95, R * 0.024);
   ctx.stroke();
-  // Moon & star embroidery.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.fillStyle = withAlpha(look.gem, 0.9);
-  ctx.beginPath();
-  starPath(ctx, -hr * 0.12, -hr * 1.24, 4, hr * 0.12, hr * 0.04, 0.3);
-  ctx.fill();
-  ctx.beginPath();
-  starPath(ctx, hr * 0.16, -hr * 1.56, 4, hr * 0.09, hr * 0.03, 0.9);
-  ctx.fill();
-  drawGlow(ctx, hr * 0.4 + tipSway, -hr * 1.98, R * 0.36, look.gem, 0.7 + Math.sin(time * 4) * 0.1);
-  ctx.fillStyle = WHITE;
-  ctx.beginPath();
-  starPath(ctx, hr * 0.5 + tipSway, -hr * 2.0, 5, hr * 0.14, hr * 0.055, time * 1.2);
-  ctx.fill();
+  drawTwinkle(ctx, -hr * 0.12, -hr * 1.24, hr * 0.14, look.gem, 0.9, 0.3);
+  drawTwinkle(ctx, hr * 0.16, -hr * 1.56, hr * 0.1, look.gem, 0.85, 0.9);
+  drawGlow(ctx, hr * 0.44 + tipSway, -hr * 2.02, R * 0.4, look.gem, 0.7 + Math.sin(time * 4) * 0.1);
+  drawTwinkle(ctx, hr * 0.5 + tipSway, -hr * 2.04, hr * 0.2, WHITE, 0.95, time * 1.1);
   ctx.restore();
   ctx.restore();
-  // Pale hair tufts peeking out by the ears.
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     ctx.beginPath();
-    ctx.moveTo(s * hr * 0.86, -hr * 0.2);
-    ctx.quadraticCurveTo(s * hr * 1.2, hr * 0.12, s * hr * 1.02, hr * 0.58);
-    ctx.quadraticCurveTo(s * hr * 0.94, hr * 0.3, s * hr * 0.78, hr * 0.16);
+    ctx.moveTo(s * hr * 0.84, -hr * 0.2);
+    ctx.quadraticCurveTo(s * hr * 1.18, hr * 0.12, s * hr * 1.0, hr * 0.56);
+    ctx.quadraticCurveTo(s * hr * 0.92, hr * 0.28, s * hr * 0.76, hr * 0.16);
     ctx.closePath();
-    ctx.fillStyle = withAlpha(mixHex(ICE, look.primary, 0.25), 0.95);
+    ctx.fillStyle = withAlpha(mixHex(ICE, look.primary, 0.24), 0.95);
     ctx.fill();
-    ctx.strokeStyle = withAlpha(look.trail, 0.7);
-    ctx.lineWidth = Math.max(1.1, R * 0.035);
-    ctx.stroke();
+    outline(ctx, look, 0.028, 0.78);
   }
 }
 
 function drawHolyHelm(ctx: Ctx, look: Look, hr: number): void {
   const { R, time } = look;
-  // Wing ornaments at the temples.
-  for (const s of [-1, 1]) {
+  for (const s of [-1, 1] as const) {
     for (let i = 0; i < 3; i++) {
       const flap = Math.sin(time * 3 + i * 0.7 + s) * 0.05;
       ctx.save();
       ctx.translate(s * hr * 0.72, -hr * (0.3 + i * 0.2));
-      ctx.rotate(s * (-0.5 + i * 0.28 + flap));
+      ctx.rotate(s * (-0.5 + i * 0.26 + flap));
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(s * hr * 0.5, -hr * 0.26, s * hr * 0.94, -hr * 0.1);
-      ctx.quadraticCurveTo(s * hr * 0.5, hr * 0.02, 0, hr * 0.16);
+      ctx.quadraticCurveTo(s * hr * 0.56, -hr * 0.28, s * hr * 1.02, -hr * 0.1);
+      ctx.quadraticCurveTo(s * hr * 0.54, hr * 0.02, 0, hr * 0.16);
       ctx.closePath();
-      ctx.fillStyle = i === 0 ? WHITE : withAlpha(mixHex(GOLD, WHITE, 0.35), 0.95);
+      ctx.fillStyle = i === 0 ? WHITE : withAlpha(mixHex(GOLD, WHITE, 0.38), 0.95);
       ctx.fill();
       ctx.strokeStyle = withAlpha(GOLD, 0.9);
-      ctx.lineWidth = Math.max(1.1, R * 0.035);
+      ctx.lineWidth = Math.max(0.9, R * 0.026);
       ctx.stroke();
       ctx.restore();
     }
   }
-  // Golden open-face dome.
   const dome = cachedLinearGradient(ctx, 'holy-helm', -hr * 0.8, -hr * 1.16, hr * 0.8, -hr * 0.1, [
     [0, WHITE],
-    [0.3, lighten(GOLD, 0.25)],
+    [0.28, lighten(GOLD, 0.28)],
     [0.64, GOLD],
-    [1, mixHex(GOLD, look.secondary, 0.45)],
+    [1, mixHex(GOLD, look.secondary, 0.42)],
   ]);
   ctx.beginPath();
   ctx.moveTo(-hr * 0.96, -hr * 0.2);
@@ -709,12 +694,11 @@ function drawHolyHelm(ctx: Ctx, look: Look, hr: number): void {
   ctx.closePath();
   ctx.fillStyle = dome;
   ctx.fill();
-  ctx.strokeStyle = withAlpha(WHITE, 0.92);
-  ctx.lineWidth = Math.max(1.6, R * 0.05);
+  ctx.strokeStyle = withAlpha(WHITE, 0.94);
+  ctx.lineWidth = Math.max(1.2, R * 0.036);
   ctx.stroke();
-  // Crest ridge + diamond gems along the band.
-  ctx.strokeStyle = withAlpha(WHITE, 0.8);
-  ctx.lineWidth = Math.max(1.4, R * 0.045);
+  ctx.strokeStyle = withAlpha(WHITE, 0.84);
+  ctx.lineWidth = Math.max(1.1, R * 0.03);
   ctx.beginPath();
   ctx.moveTo(0, -hr * 1.08);
   ctx.lineTo(0, -hr * 0.36);
@@ -724,435 +708,388 @@ function drawHolyHelm(ctx: Ctx, look: Look, hr: number): void {
     ctx.beginPath();
     diamondPath(ctx, i * hr * 0.34, -hr * 0.46 - (i === 0 ? hr * 0.14 : 0), hr * 0.09, hr * 0.12);
     ctx.fill();
-    ctx.strokeStyle = withAlpha(WHITE, 0.8);
-    ctx.lineWidth = Math.max(1, R * 0.03);
+    ctx.strokeStyle = withAlpha(WHITE, 0.85);
+    ctx.lineWidth = Math.max(0.9, R * 0.022);
     ctx.stroke();
   }
 }
 
 function drawHoodRim(ctx: Ctx, look: Look, hr: number): void {
   const { R } = look;
-  // Cloth rim framing the face opening.
   ctx.save();
-  ctx.strokeStyle = mixHex(look.secondary, look.primary, 0.3);
+  ctx.strokeStyle = mixHex(look.secondary, look.primary, 0.34);
   ctx.lineWidth = hr * 0.18;
   ctx.lineCap = 'round';
   ctx.beginPath();
   ctx.ellipse(0, hr * 0.04, hr * 1.06, hr * 1.0, 0, Math.PI * 1.06, Math.PI * 1.94);
   ctx.stroke();
-  ctx.strokeStyle = withAlpha(look.trail, 0.75);
-  ctx.lineWidth = Math.max(1.4, R * 0.045);
+  ctx.strokeStyle = withAlpha(look.trail, 0.8);
+  ctx.lineWidth = Math.max(1.1, R * 0.032);
   ctx.beginPath();
   ctx.ellipse(0, hr * 0.04, hr * 1.15, hr * 1.09, 0, Math.PI * 1.12, Math.PI * 1.88);
   ctx.stroke();
-  // Forehead shadow cast by the hood.
-  const shade = cachedLinearGradient(ctx, 'hood-shade', 0, -hr * 0.95, 0, -hr * 0.2, [
-    [0, withAlpha(VOID, 0.55)],
+  // Deep mysterious hood shadow over brow & eyes.
+  ctx.fillStyle = cachedLinearGradient(ctx, 'hood-shade', 0, -hr * 0.96, 0, -hr * 0.12, [
+    [0, withAlpha(VOID, 0.72)],
     [1, withAlpha(VOID, 0)],
   ]);
-  ctx.fillStyle = shade;
   ctx.beginPath();
-  ctx.ellipse(0, -hr * 0.2, hr * 0.9, hr * 0.5, 0, 0, TAU);
+  ctx.ellipse(0, -hr * 0.2, hr * 0.92, hr * 0.56, 0, 0, TAU);
   ctx.fill();
   ctx.restore();
-  // Small glowing runes on the hood.
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (let i = -1; i <= 1; i++) {
-    ctx.fillStyle = withAlpha(look.gem, 0.8);
-    ctx.beginPath();
-    starPath(ctx, i * hr * 0.44, -hr * 1.12 + Math.abs(i) * hr * 0.14, 4, hr * 0.09, hr * 0.03, look.time * 0.6 + i);
-    ctx.fill();
+    drawTwinkle(ctx, i * hr * 0.44, -hr * 1.12 + Math.abs(i) * hr * 0.14, hr * 0.11, look.gem, 0.85, look.time * 0.6 + i);
   }
   ctx.restore();
 }
 
 function drawAssassinScarf(ctx: Ctx, look: Look, hr: number): void {
   const { R, time } = look;
-  // Spiky hair tufts on top.
   for (let i = -1; i <= 1; i++) {
-    const sway = Math.sin(time * 4 + i) * hr * 0.05;
+    const sway = Math.sin(time * 4 + i) * hr * 0.04;
     ctx.beginPath();
-    ctx.moveTo(i * hr * 0.34 - hr * 0.16, -hr * 0.72);
-    ctx.quadraticCurveTo(i * hr * 0.5 + sway, -hr * 1.14, i * hr * 0.52 + sway * 1.6, -hr * 1.34 + Math.abs(i) * hr * 0.14);
-    ctx.quadraticCurveTo(i * hr * 0.52, -hr * 1.0, i * hr * 0.34 + hr * 0.18, -hr * 0.72);
+    ctx.moveTo(i * hr * 0.34 - hr * 0.15, -hr * 0.72);
+    ctx.quadraticCurveTo(i * hr * 0.5 + sway, -hr * 1.16, i * hr * 0.52 + sway * 1.5, -hr * 1.38 + Math.abs(i) * hr * 0.14);
+    ctx.quadraticCurveTo(i * hr * 0.52, -hr * 1.0, i * hr * 0.34 + hr * 0.17, -hr * 0.72);
     ctx.closePath();
-    ctx.fillStyle = mixHex(look.primary, look.secondary, 0.25);
+    ctx.fillStyle = mixHex(look.primary, look.secondary, 0.26);
     ctx.fill();
-    outline(ctx, look, 0.045, 0.8);
+    outline(ctx, look, 0.03, 0.82);
   }
-  // Headband plate.
-  ctx.fillStyle = mixHex(look.secondary, GOLD, 0.25);
-  roundRect(ctx, -hr * 0.86, -hr * 0.44, hr * 1.72, hr * 0.17, hr * 0.08);
+  ctx.fillStyle = mixHex(look.secondary, GOLD, 0.28);
+  roundRect(ctx, -hr * 0.86, -hr * 0.44, hr * 1.72, hr * 0.16, hr * 0.08);
   ctx.fill();
-  ctx.strokeStyle = withAlpha(look.trail, 0.8);
-  ctx.lineWidth = Math.max(1.2, R * 0.04);
-  ctx.stroke();
+  outline(ctx, look, 0.028, 0.85);
   ctx.fillStyle = look.gem;
   ctx.beginPath();
   diamondPath(ctx, 0, -hr * 0.36, hr * 0.09, hr * 0.12);
   ctx.fill();
-  // Face scarf (mask) wrapping the lower face.
-  const cloth = cachedLinearGradient(ctx, 'assassin-mask', 0, hr * 0.1, 0, hr * 0.86, [
-    [0, mixHex(look.secondary, look.primary, 0.45)],
+  const cloth = cachedLinearGradient(ctx, 'assassin-mask', 0, hr * 0.1, 0, hr * 0.88, [
+    [0, mixHex(look.secondary, look.primary, 0.42)],
     [0.5, look.secondary],
-    [1, darken(look.secondary, 0.35)],
+    [1, darken(look.secondary, 0.36)],
   ]);
   ctx.beginPath();
-  ctx.moveTo(-hr * 1.02, hr * 0.1);
-  ctx.quadraticCurveTo(0, hr * 0.28, hr * 1.02, hr * 0.1);
-  ctx.quadraticCurveTo(hr * 1.04, hr * 0.72, hr * 0.5, hr * 0.92);
-  ctx.quadraticCurveTo(0, hr * 1.06, -hr * 0.5, hr * 0.92);
-  ctx.quadraticCurveTo(-hr * 1.04, hr * 0.72, -hr * 1.02, hr * 0.1);
+  ctx.moveTo(-hr * 1.0, hr * 0.1);
+  ctx.quadraticCurveTo(0, hr * 0.28, hr * 1.0, hr * 0.1);
+  ctx.quadraticCurveTo(hr * 1.02, hr * 0.72, hr * 0.48, hr * 0.92);
+  ctx.quadraticCurveTo(0, hr * 1.04, -hr * 0.48, hr * 0.92);
+  ctx.quadraticCurveTo(-hr * 1.02, hr * 0.72, -hr * 1.0, hr * 0.1);
   ctx.closePath();
   ctx.fillStyle = cloth;
   ctx.fill();
-  outline(ctx, look, 0.055, 0.9);
-  // Neon accent line + fold.
+  outline(ctx, look, 0.032, 0.88);
   ctx.strokeStyle = withAlpha(look.gem, 0.85);
-  ctx.lineWidth = Math.max(1.4, R * 0.045);
+  ctx.lineWidth = Math.max(1.1, R * 0.032);
   ctx.beginPath();
-  ctx.moveTo(-hr * 0.82, hr * 0.36);
-  ctx.quadraticCurveTo(0, hr * 0.52, hr * 0.82, hr * 0.36);
+  ctx.moveTo(-hr * 0.8, hr * 0.36);
+  ctx.quadraticCurveTo(0, hr * 0.52, hr * 0.8, hr * 0.36);
   ctx.stroke();
-  // Tied knot at the side.
-  ctx.fillStyle = mixHex(look.primary, look.secondary, 0.35);
+  ctx.fillStyle = mixHex(look.primary, look.secondary, 0.32);
   ctx.beginPath();
-  circlePath(ctx, hr * 0.94, hr * 0.48, hr * 0.15);
+  circlePath(ctx, hr * 0.92, hr * 0.48, hr * 0.14);
   ctx.fill();
-  ctx.strokeStyle = withAlpha(look.trail, 0.85);
-  ctx.lineWidth = Math.max(1.2, R * 0.04);
-  ctx.stroke();
+  outline(ctx, look, 0.028, 0.84);
 }
 
-// ── Face: big sparkling eyes, blink, pupil tracking, blush, expressive mouth ──
+// ── Face: refined jewel-like anime eyes, soft blush, expressive mouths ───────
 function drawFace(ctx: Ctx, look: Look, hr: number): void {
   const { mood, blink, lookX, lookY, R } = look;
   const shape = look.evo.shape;
-  const eyeX = hr * 0.4;
-  const eyeY = hr * 0.1 + (shape === 'reaper' ? hr * 0.04 : 0);
-  const eyeR = hr * 0.225;
+  // Tighter, lower anime placement so every tier reads cute, noble & expressive (never bug-eyed).
+  const eyeX = hr * 0.34;
+  const eyeY = hr * 0.13 + (shape === 'reaper' ? hr * 0.03 : 0);
+  const eyeR = hr * 0.245;
   const surprised = mood === 'surprised';
   const angry = mood === 'attack';
   const excited = mood === 'excited' || mood === 'happy';
   let openY = 1;
-  if (surprised) openY = 1.16;
-  else if (angry) openY = 0.78;
-  else if (excited) openY = 1.04;
+  if (surprised) openY = 1.14;
+  else if (angry) openY = 0.8;
+  else if (excited) openY = 1.03;
   const eyeOpen = Math.max(0.06, blink * openY);
-  const ink = darken(look.secondary, 0.3);
-  const pusX = lookX;
+  const lashInk = lineColor(look.secondary, look.primary, 0.94);
 
-  // Reaper: soft glowing eyes inside the hood.
   if (shape === 'reaper') {
+    // Haunting glowing soul eyes deep inside the hood.
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, -eyeX, eyeY, R * 0.3, look.gem, 0.25);
-    drawGlow(ctx, eyeX, eyeY, R * 0.3, look.gem, 0.25);
+    drawGlow(ctx, -eyeX, eyeY, R * 0.34, look.gem, 0.5);
+    drawGlow(ctx, eyeX, eyeY, R * 0.34, look.gem, 0.5);
+    for (const s of [-1, 1] as const) {
+      ctx.fillStyle = WHITE;
+      ctx.beginPath();
+      ctx.ellipse(s * eyeX + lookX, eyeY + lookY, hr * 0.14, hr * 0.095 * eyeOpen, s * -0.18, 0, TAU);
+      ctx.fill();
+      drawTwinkle(ctx, s * eyeX + lookX, eyeY + lookY, hr * 0.16, look.gem, 0.72, 0);
+    }
     ctx.restore();
+    return;
   }
 
   for (const s of [-1, 1] as const) {
     const ex = s * eyeX;
-    const eRes = eyeR * 0.92;
-    const eVer = eyeR * 1.08 * eyeOpen;
-    // Eye white + clip.
+    const eRes = eyeR * 0.94;
+    const eVer = eyeR * 1.02 * eyeOpen;
+
     ctx.save();
     ctx.translate(ex, eyeY);
+    // Soft sclera gradient (warm ivory top → cool tint bottom).
     ctx.beginPath();
     ctx.ellipse(0, 0, eRes, Math.max(0.5, eVer), 0, 0, TAU);
-    const white = cachedLinearGradient(ctx, 'eye-white', 0, -eyeR, 0, eyeR, [
-      [0, WHITE],
-      [0.62, mixHex(WHITE, look.gem, 0.12)],
-      [1, mixHex(ICE, look.gem, 0.35)],
+    ctx.fillStyle = cachedLinearGradient(ctx, 'eye-white', 0, -eyeR, 0, eyeR, [
+      [0, mixHex(ICE, look.secondary, 0.18)],
+      [0.24, WHITE],
+      [0.84, WHITE],
+      [1, mixHex(ICE, look.gem, 0.25)],
     ]);
-    ctx.fillStyle = white;
     ctx.fill();
-    ctx.strokeStyle = withAlpha(ink, 0.85);
-    ctx.lineWidth = Math.max(1.3, R * 0.04);
-    ctx.stroke();
+
     ctx.save();
     ctx.clip();
-    // Iris.
-    const irisR = eyeR * (surprised ? 0.64 : 0.7);
-    const ix = pusX;
-    const iy = lookY + (surprised ? -eyeR * 0.06 : 0);
-    const iris = cachedRadialGradient(ctx, 'iris', ix - irisR * 0.25, iy - irisR * 0.3, irisR * 0.1, ix, iy, irisR, [
-      [0, lighten(look.gem, 0.25)],
-      [0.55, look.gem],
-      [0.85, mixHex(look.gem, look.primary, 0.55)],
-      [1, darken(look.primary, 0.35)],
+
+    // Large jewel-like layered iris (fills ~80% of eye for appealing anime hero look).
+    const irisRx = eyeR * (surprised ? 0.68 : 0.78);
+    const irisRy = eyeR * (surprised ? 0.78 : 0.9);
+    const ix = lookX;
+    const iy = lookY + eyeR * 0.03 + (surprised ? -eyeR * 0.05 : 0);
+    const irisTop = darken(mixHex(look.primary, look.secondary, 0.55), 0.35);
+    const irisMid = shape === 'god' ? MAGENTA : shape === 'phoenix' ? EMBER : look.primary;
+    const irisBot = lighten(look.gem, 0.35);
+    const iris = cachedLinearGradient(ctx, `iris-${shape}`, ix, iy - irisRy, ix, iy + irisRy, [
+      [0, irisTop],
+      [0.42, irisMid],
+      [0.82, look.gem],
+      [1, irisBot],
     ]);
     ctx.fillStyle = iris;
     ctx.beginPath();
-    ctx.arc(ix, iy, irisR, 0, TAU);
+    ctx.ellipse(ix, iy, irisRx, irisRy, 0, 0, TAU);
     ctx.fill();
-    // Pupil.
-    ctx.fillStyle = withAlpha(INK, 0.96);
+
+    // Pupil (vertical slit for dragon, crisp deep orb for others).
+    ctx.fillStyle = withAlpha(INK, 0.94);
     ctx.beginPath();
-    ctx.ellipse(ix, iy + irisR * 0.04, irisR * 0.5, irisR * (angry ? 0.42 : 0.56), 0, 0, TAU);
-    ctx.fill();
-    // Lower iris glow crescent.
-    ctx.strokeStyle = withAlpha(lighten(look.gem, 0.5), 0.7);
-    ctx.lineWidth = Math.max(1, R * 0.03);
-    ctx.beginPath();
-    ctx.arc(ix, iy, irisR * 0.72, Math.PI * 0.16, Math.PI * 0.84);
-    ctx.stroke();
-    // Catchlights.
-    ctx.fillStyle = WHITE;
-    ctx.beginPath();
-    ctx.arc(ix - irisR * 0.34, iy - irisR * 0.38, irisR * 0.34, 0, TAU);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(ix + irisR * 0.34, iy + irisR * 0.32, irisR * 0.17, 0, TAU);
-    ctx.fill();
-    if (excited) {
-      // Twinkle star in the eye.
-      ctx.fillStyle = withAlpha(WHITE, 0.92);
-      ctx.beginPath();
-      starPath(ctx, ix + irisR * 0.2, iy - irisR * 0.16, 4, irisR * 0.3, irisR * 0.1, 0.4);
-      ctx.fill();
+    if (shape === 'dragon') {
+      ctx.ellipse(ix, iy, irisRx * 0.26, irisRy * 0.68, 0, 0, TAU);
+    } else {
+      ctx.ellipse(ix, iy, irisRx * 0.46, irisRy * (angry ? 0.42 : 0.5), 0, 0, TAU);
     }
-    ctx.restore();
-    // Upper lash line for a cuter anime eye.
-    ctx.strokeStyle = withAlpha(ink, 0.9);
-    ctx.lineWidth = Math.max(1.6, R * 0.05);
-    ctx.lineCap = 'round';
+    ctx.fill();
+
+    // Luminous lower bounce crescent inside iris.
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.strokeStyle = withAlpha(lighten(look.gem, 0.55), 0.76);
+    ctx.lineWidth = Math.max(1.0, R * 0.026);
     ctx.beginPath();
-    ctx.ellipse(0, 0, eRes * 1.02, Math.max(0.6, eVer * 1.02), 0, Math.PI * 1.08, Math.PI * 1.92);
-    ctx.stroke();
-    // Little lash flick at the outer corner.
-    ctx.beginPath();
-    ctx.moveTo(s * eRes * 0.96, -eVer * 0.5);
-    ctx.lineTo(s * eRes * 1.26, -eVer * 0.74);
+    ctx.ellipse(ix, iy + irisRy * 0.06, irisRx * 0.72, irisRy * 0.72, 0, Math.PI * 0.14, Math.PI * 0.86);
     ctx.stroke();
     ctx.restore();
 
-    // Eyebrows.
-    const browY = eyeY - eyeR * 1.48;
-    ctx.strokeStyle = withAlpha(ink, 0.92);
-    ctx.lineWidth = Math.max(1.6, R * 0.055);
+    // Upper eyelid ambient occlusion shadow across top of eye.
+    ctx.fillStyle = withAlpha(darken(look.secondary, 0.5), 0.3);
+    ctx.fillRect(-eRes * 1.1, -eVer * 1.1, eRes * 2.2, eVer * 0.62);
+
+    // Dual sharp glass catchlights + cosmic twinkle.
+    ctx.fillStyle = WHITE;
+    ctx.beginPath();
+    ctx.ellipse(ix - irisRx * 0.36, iy - irisRy * 0.36, irisRx * 0.3, irisRy * 0.26, -0.35, 0, TAU);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ix + irisRx * 0.36, iy + irisRy * 0.34, irisRx * 0.14, 0, TAU);
+    ctx.fill();
+    if (excited || look.tier >= 7) {
+      drawTwinkle(ctx, ix + irisRx * 0.24, iy - irisRy * 0.18, irisRx * 0.34, WHITE, 0.94, 0.35);
+    }
+    ctx.restore();
+
+    // Refined sculpted upper eyelash arch & subtle lower rim.
+    ctx.strokeStyle = lashInk;
+    ctx.lineWidth = Math.max(1.4, Math.min(3.8, R * 0.044));
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(0, -eVer * 0.02, eRes * 1.02, Math.max(0.6, eVer * 1.02), 0, Math.PI * 1.08, Math.PI * 1.92);
+    ctx.stroke();
+    // Delicate outer lash flick.
+    ctx.lineWidth = Math.max(1.1, Math.min(3.0, R * 0.032));
+    ctx.beginPath();
+    ctx.moveTo(s * eRes * 0.92, -eVer * 0.44);
+    ctx.lineTo(s * eRes * 1.24, -eVer * 0.68);
+    ctx.stroke();
+    // Soft bottom lid line.
+    ctx.strokeStyle = withAlpha(darken(look.secondary, 0.45), 0.36);
+    ctx.lineWidth = Math.max(0.9, R * 0.02);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, eRes * 0.88, Math.max(0.5, eVer * 0.98), 0, Math.PI * 0.26, Math.PI * 0.74);
+    ctx.stroke();
+    ctx.restore();
+
+    // Expressive eyebrows.
+    const browY = eyeY - eyeR * 1.38;
+    ctx.strokeStyle = shape === 'sage' ? withAlpha(mixHex(ICE, look.primary, 0.25), 0.95) : lashInk;
+    ctx.lineWidth = shape === 'sage' ? Math.max(2.0, R * 0.068) : Math.max(1.3, Math.min(2.8, R * 0.034));
     ctx.lineCap = 'round';
     ctx.beginPath();
     if (angry) {
-      ctx.moveTo(ex - s * eyeR * 0.95, browY - eyeR * 0.22);
-      ctx.lineTo(ex + s * eyeR * 0.82, browY + eyeR * 0.5);
+      ctx.moveTo(ex - s * eyeR * 0.92, browY - eyeR * 0.16);
+      ctx.lineTo(ex + s * eyeR * 0.82, browY + eyeR * 0.42);
     } else if (surprised) {
-      ctx.moveTo(ex - s * eyeR * 0.8, browY - eyeR * 0.5);
-      ctx.quadraticCurveTo(ex, browY - eyeR * 0.95, ex + s * eyeR * 0.8, browY - eyeR * 0.5);
+      ctx.moveTo(ex - s * eyeR * 0.78, browY - eyeR * 0.4);
+      ctx.quadraticCurveTo(ex, browY - eyeR * 0.84, ex + s * eyeR * 0.78, browY - eyeR * 0.4);
     } else if (shape === 'sage') {
-      // Bushy pale sage brows.
-      ctx.strokeStyle = withAlpha(mixHex(ICE, look.primary, 0.25), 0.95);
-      ctx.lineWidth = Math.max(2.4, R * 0.085);
-      ctx.moveTo(ex - s * eyeR * 0.7, browY + eyeR * 0.2);
-      ctx.quadraticCurveTo(ex, browY - eyeR * 0.35, ex + s * eyeR * 0.85, browY + eyeR * 0.1);
+      ctx.moveTo(ex - s * eyeR * 0.68, browY + eyeR * 0.2);
+      ctx.quadraticCurveTo(ex, browY - eyeR * 0.3, ex + s * eyeR * 0.84, browY + eyeR * 0.12);
     } else {
-      ctx.moveTo(ex - s * eyeR * 0.66, browY + eyeR * 0.12);
-      ctx.quadraticCurveTo(ex, browY - eyeR * 0.3, ex + s * eyeR * 0.72, browY + eyeR * 0.08);
+      ctx.moveTo(ex - s * eyeR * 0.64, browY + eyeR * 0.12);
+      ctx.quadraticCurveTo(ex, browY - eyeR * 0.24, ex + s * eyeR * 0.68, browY + eyeR * 0.08);
     }
     ctx.stroke();
   }
 
-  // Blush (stronger when happy/excited).
-  const blushA = excited ? 0.55 : angry ? 0.22 : 0.36;
+  // Soft airbrushed radial blush (no harsh cartoon white hash scratches).
+  const blushA = excited ? 0.46 : angry ? 0.18 : 0.3;
   for (const s of [-1, 1] as const) {
-    const bx = s * hr * 0.68;
-    const by = hr * 0.36;
+    const bx = s * hr * 0.62;
+    const by = hr * 0.38;
+    const bg = cachedRadialGradient(ctx, `blush-${s}`, bx, by, 0, bx, by, hr * 0.2, [
+      [0, withAlpha(PINK, blushA)],
+      [1, withAlpha(PINK, 0)],
+    ]);
     ctx.save();
-    ctx.globalCompositeOperation = mood === 'calm' ? 'source-over' : 'lighter';
-    ctx.fillStyle = withAlpha(PINK, blushA);
+    ctx.fillStyle = bg;
     ctx.beginPath();
-    ctx.ellipse(bx, by, hr * 0.17, hr * 0.095, 0, 0, TAU);
+    ctx.ellipse(bx, by, hr * 0.2, hr * 0.12, 0, 0, TAU);
     ctx.fill();
-    ctx.strokeStyle = withAlpha(WHITE, 0.55);
-    ctx.lineWidth = Math.max(1, R * 0.028);
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath();
-      ctx.moveTo(bx + i * hr * 0.07 + hr * 0.02, by - hr * 0.035);
-      ctx.lineTo(bx + i * hr * 0.07 - hr * 0.02, by + hr * 0.035);
-      ctx.stroke();
-    }
     ctx.restore();
   }
 
-  // Mask covers the mouth for the assassin and (partially) reaper.
   if (shape === 'assassin') return;
 
-  // Mouth.
+  // Mouths tailored to each archetype & expression.
   const my = hr * 0.5;
-  const mouthInk = withAlpha(darken(look.secondary, 0.42), 0.95);
-  const mouthFill = mixHex(BLOOD, VOID, 0.55);
+  const mouthInk = lineColor(look.secondary, look.primary, 0.9);
+  const mouthFill = mixHex(BLOOD, VOID, 0.52);
   if (mood === 'surprised') {
     ctx.fillStyle = mouthFill;
     ctx.beginPath();
-    ctx.ellipse(0, my + hr * 0.02, hr * 0.085, hr * 0.105, 0, 0, TAU);
+    ctx.ellipse(0, my + hr * 0.02, hr * 0.075, hr * 0.095, 0, 0, TAU);
     ctx.fill();
     ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.4, R * 0.045);
-    ctx.stroke();
-    // Sweat drop.
-    ctx.fillStyle = withAlpha(ICE, 0.9);
-    ctx.beginPath();
-    ctx.moveTo(hr * 0.86, -hr * 0.18);
-    ctx.quadraticCurveTo(hr * 1.0, hr * 0.04, hr * 0.86, hr * 0.1);
-    ctx.quadraticCurveTo(hr * 0.72, hr * 0.04, hr * 0.86, -hr * 0.18);
-    ctx.fill();
-    ctx.strokeStyle = withAlpha(WHITE, 0.8);
-    ctx.lineWidth = Math.max(1, R * 0.03);
+    ctx.lineWidth = refinedLineWidth(R, 0.028);
     ctx.stroke();
   } else if (mood === 'attack') {
-    // Open battle shout with fang.
     ctx.beginPath();
-    ctx.moveTo(-hr * 0.2, my - hr * 0.1);
-    ctx.quadraticCurveTo(0, my - hr * 0.16, hr * 0.2, my - hr * 0.1);
-    ctx.quadraticCurveTo(hr * 0.24, my + hr * 0.18, 0, my + hr * 0.22);
-    ctx.quadraticCurveTo(-hr * 0.24, my + hr * 0.18, -hr * 0.2, my - hr * 0.1);
+    ctx.moveTo(-hr * 0.18, my - hr * 0.08);
+    ctx.quadraticCurveTo(0, my - hr * 0.13, hr * 0.18, my - hr * 0.08);
+    ctx.quadraticCurveTo(hr * 0.22, my + hr * 0.16, 0, my + hr * 0.2);
+    ctx.quadraticCurveTo(-hr * 0.22, my + hr * 0.16, -hr * 0.18, my - hr * 0.08);
     ctx.closePath();
     ctx.fillStyle = mouthFill;
     ctx.fill();
     ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.5, R * 0.05);
+    ctx.lineWidth = refinedLineWidth(R, 0.03);
     ctx.stroke();
-    // Tongue + top teeth + fang.
     ctx.save();
     ctx.clip();
-    fillEllipse(ctx, 0, my + hr * 0.16, hr * 0.14, hr * 0.09, withAlpha(PINK, 0.9));
-    ctx.fillStyle = WHITE;
-    ctx.fillRect(-hr * 0.18, my - hr * 0.14, hr * 0.12, hr * 0.09);
-    ctx.fillRect(hr * 0.06, my - hr * 0.14, hr * 0.12, hr * 0.09);
+    fillEllipse(ctx, 0, my + hr * 0.14, hr * 0.13, hr * 0.08, withAlpha(PINK, 0.9));
     ctx.restore();
-    // Fang.
     ctx.fillStyle = WHITE;
     ctx.beginPath();
-    ctx.moveTo(hr * 0.1, my - hr * 0.09);
-    ctx.lineTo(hr * 0.17, my + hr * 0.03);
-    ctx.lineTo(hr * 0.04, my - hr * 0.07);
+    ctx.moveTo(hr * 0.09, my - hr * 0.07);
+    ctx.lineTo(hr * 0.15, my + hr * 0.04);
+    ctx.lineTo(hr * 0.03, my - hr * 0.06);
     ctx.closePath();
     ctx.fill();
   } else if (mood === 'excited' || mood === 'happy') {
-    // Wide open happy smile.
-    const big = mood === 'excited' ? 1.18 : 1;
+    const big = mood === 'excited' ? 1.14 : 1;
     ctx.beginPath();
-    ctx.moveTo(-hr * 0.19 * big, my - hr * 0.06);
-    ctx.quadraticCurveTo(0, my - hr * 0.02, hr * 0.19 * big, my - hr * 0.06);
-    ctx.quadraticCurveTo(hr * 0.22 * big, my + hr * 0.2 * big, 0, my + hr * 0.24 * big);
-    ctx.quadraticCurveTo(-hr * 0.22 * big, my + hr * 0.2 * big, -hr * 0.19 * big, my - hr * 0.06);
+    ctx.moveTo(-hr * 0.16 * big, my - hr * 0.05);
+    ctx.quadraticCurveTo(0, my - hr * 0.01, hr * 0.16 * big, my - hr * 0.05);
+    ctx.quadraticCurveTo(hr * 0.2 * big, my + hr * 0.18 * big, 0, my + hr * 0.22 * big);
+    ctx.quadraticCurveTo(-hr * 0.2 * big, my + hr * 0.18 * big, -hr * 0.16 * big, my - hr * 0.05);
     ctx.closePath();
     ctx.fillStyle = mouthFill;
     ctx.fill();
     ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.4, R * 0.045);
+    ctx.lineWidth = refinedLineWidth(R, 0.028);
     ctx.stroke();
     ctx.save();
     ctx.clip();
-    fillEllipse(ctx, 0, my + hr * 0.17 * big, hr * 0.13 * big, hr * 0.08 * big, withAlpha(PINK, 0.95));
+    fillEllipse(ctx, 0, my + hr * 0.15 * big, hr * 0.12 * big, hr * 0.075 * big, withAlpha(PINK, 0.94));
     ctx.restore();
-    // Fang for cheeky shapes.
-    if (shape === 'imp' || shape === 'dragon' || shape === 'cat') {
-      ctx.fillStyle = WHITE;
-      ctx.beginPath();
-      ctx.moveTo(hr * 0.08, my - hr * 0.04);
-      ctx.lineTo(hr * 0.15, my + hr * 0.08);
-      ctx.lineTo(hr * 0.02, my - hr * 0.02);
-      ctx.closePath();
-      ctx.fill();
-    }
   } else if (shape === 'cat') {
-    // ":3" cat mouth.
     ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.5, R * 0.048);
+    ctx.lineWidth = refinedLineWidth(R, 0.03);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(-hr * 0.085, my, hr * 0.085, 0.05 * Math.PI, 0.95 * Math.PI);
+    ctx.arc(-hr * 0.08, my, hr * 0.08, 0.06 * Math.PI, 0.94 * Math.PI);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(hr * 0.085, my, hr * 0.085, 0.05 * Math.PI, 0.95 * Math.PI);
+    ctx.arc(hr * 0.08, my, hr * 0.08, 0.06 * Math.PI, 0.94 * Math.PI);
     ctx.stroke();
   } else if (shape === 'bunny') {
-    // Smile + two front teeth.
     ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.5, R * 0.048);
+    ctx.lineWidth = refinedLineWidth(R, 0.03);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, my - hr * 0.02, hr * 0.12, 0.14 * Math.PI, 0.86 * Math.PI);
+    ctx.arc(0, my - hr * 0.02, hr * 0.11, 0.16 * Math.PI, 0.84 * Math.PI);
     ctx.stroke();
     ctx.fillStyle = WHITE;
-    roundRect(ctx, -hr * 0.07, my + hr * 0.065, hr * 0.06, hr * 0.1, hr * 0.02);
+    roundRect(ctx, -hr * 0.06, my + hr * 0.06, hr * 0.055, hr * 0.09, hr * 0.02);
     ctx.fill();
-    roundRect(ctx, hr * 0.01, my + hr * 0.065, hr * 0.06, hr * 0.1, hr * 0.02);
+    roundRect(ctx, hr * 0.005, my + hr * 0.06, hr * 0.055, hr * 0.09, hr * 0.02);
     ctx.fill();
-    ctx.strokeStyle = withAlpha(mouthInk, 0.6);
-    ctx.lineWidth = Math.max(1, R * 0.025);
-    roundRect(ctx, -hr * 0.07, my + hr * 0.065, hr * 0.14, hr * 0.1, hr * 0.02);
-    ctx.stroke();
-  } else if (shape === 'reaper') {
-    // Stitched little grin.
+  } else if (shape === 'samurai' || shape === 'holyKnight' || shape === 'god') {
     ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.5, R * 0.048);
+    ctx.lineWidth = refinedLineWidth(R, 0.03);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(-hr * 0.14, my + hr * 0.02);
-    ctx.quadraticCurveTo(0, my + hr * 0.1, hr * 0.14, my + hr * 0.02);
-    ctx.stroke();
-    for (let i = -1; i <= 1; i++) {
-      ctx.beginPath();
-      ctx.moveTo(i * hr * 0.08, my + hr * 0.035);
-      ctx.lineTo(i * hr * 0.08, my + hr * 0.075);
-      ctx.stroke();
-    }
-  } else if (shape === 'samurai') {
-    // Determined little mouth.
-    ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.6, R * 0.052);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-hr * 0.13, my + hr * 0.04);
-    ctx.quadraticCurveTo(0, my - hr * 0.02, hr * 0.13, my + hr * 0.04);
+    ctx.moveTo(-hr * 0.11, my + hr * 0.03);
+    ctx.quadraticCurveTo(0, my + hr * 0.08, hr * 0.11, my + hr * 0.02);
     ctx.stroke();
   } else {
-    // Gentle smile / tiny fang.
     ctx.strokeStyle = mouthInk;
-    ctx.lineWidth = Math.max(1.5, R * 0.048);
+    ctx.lineWidth = refinedLineWidth(R, 0.03);
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.arc(0, my - hr * 0.04, hr * 0.12, 0.16 * Math.PI, 0.84 * Math.PI);
+    ctx.arc(0, my - hr * 0.04, hr * 0.11, 0.18 * Math.PI, 0.82 * Math.PI);
     ctx.stroke();
     if (shape === 'imp' || shape === 'dragon') {
       ctx.fillStyle = WHITE;
       ctx.beginPath();
-      ctx.moveTo(hr * 0.06, my + hr * 0.05);
-      ctx.lineTo(hr * 0.12, my + hr * 0.15);
-      ctx.lineTo(hr * 0.0, my + hr * 0.055);
+      ctx.moveTo(hr * 0.055, my + hr * 0.045);
+      ctx.lineTo(hr * 0.11, my + hr * 0.14);
+      ctx.lineTo(0, my + hr * 0.05);
       ctx.closePath();
       ctx.fill();
     }
   }
 
-  // Cat whiskers.
   if (shape === 'cat') {
-    ctx.strokeStyle = withAlpha(WHITE, 0.7);
-    ctx.lineWidth = Math.max(1.1, R * 0.032);
+    ctx.strokeStyle = withAlpha(WHITE, 0.65);
+    ctx.lineWidth = Math.max(0.95, R * 0.024);
     ctx.lineCap = 'round';
-    for (const s of [-1, 1]) {
+    for (const s of [-1, 1] as const) {
       for (let i = 0; i < 2; i++) {
         ctx.beginPath();
-        ctx.moveTo(s * hr * 0.66, hr * (0.36 + i * 0.11));
-        ctx.lineTo(s * hr * (1.12 + i * 0.04), hr * (0.28 + i * 0.17));
+        ctx.moveTo(s * hr * 0.68, hr * (0.36 + i * 0.11));
+        ctx.lineTo(s * hr * (1.1 + i * 0.04), hr * (0.28 + i * 0.16));
         ctx.stroke();
       }
     }
   }
-  // Sage's tiny white moustache.
   if (shape === 'sage') {
-    ctx.strokeStyle = withAlpha(mixHex(ICE, WHITE, 0.4), 0.95);
-    ctx.lineWidth = Math.max(2.2, R * 0.075);
+    ctx.strokeStyle = withAlpha(mixHex(ICE, WHITE, 0.44), 0.96);
+    ctx.lineWidth = Math.max(1.8, R * 0.06);
     ctx.lineCap = 'round';
-    for (const s of [-1, 1]) {
+    for (const s of [-1, 1] as const) {
       ctx.beginPath();
       ctx.moveTo(0, my + hr * 0.06);
       ctx.quadraticCurveTo(s * hr * 0.16, my + hr * 0.02, s * hr * 0.3, my + hr * 0.16);
       ctx.stroke();
     }
   }
-  void tierUnused;
 }

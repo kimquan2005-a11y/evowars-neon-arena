@@ -158,3 +158,17 @@ Trần hạt mỗi hiệu ứng (khuyến nghị): dash trail ≤ 24, slash spar
 - [ ] Màu lấy từ `palette.ts`; không hardcode hex lạ trong hàm vẽ.
 - [ ] Chạy Playwright MCP: chụp ảnh ở 1280×720 (PC) và 390×844 (mobile), không có console error, FPS ổn định.
 - [ ] Chữ tiếng Việt hiển thị đủ dấu, không bị cắt trên HUD.
+
+## 8. Ink Arcade — 2D cartoon viền mực (đang áp dụng toàn game)
+
+Đợt makeover chuyển toàn bộ UI + nhân vật + arena sang phong cách **hoạt hình 2D / chibi anime tô phẳng rực rỡ, lineart màu tối hài hòa + điểm sáng specular/twinkle** (không glassmorphism, không gradient tím-xanh kiểu SaaS, không `backdrop-filter`).
+
+- **Lineart màu tối hài hòa (áp dụng từ bản tinh chỉnh cuối)**: silhouette nhân vật/vũ khí dùng `lineColor(secondary, primary)` (`chibiShared.ts`: mix `INK` + `secondary` tối 32%) qua `strokeRefined`/`refinedLineWidth(R)` (~0.028–0.036R, kẹp 1.15–3.2px) thay cho nét đen dày thô; viền ngoài/aura/inner vẫn tối để silhouette đọc rõ. Có `strokeRim` (rim sáng), `drawSpecularArc` (vệt bóng loáng trên giáp/đá), `drawTwinkle`/`starPath` (lấp lánh 4 cánh). Không dùng nét đen đơn sắc dày cho mọi chi tiết.
+- **Kích thước hiển thị**: `CHARACTER_RENDER_SCALE = 2` trong `drawPlayer.ts` chỉ nhân bán kính vẽ (Imp ≈ 88 px đường kính → Neon God ≈ 194 px+); cộng thêm `tierVisualBoost(tier) = 1 + tier×0.018` (visual-only) và `tierWeaponBoost(tier) = 0.94 + tier×0.022` cho vũ khí. Bán kính va chạm/cân bằng/camera giữ nguyên theo `balance.ts`.
+- **Hit flash cel**: lớp phủ đặc màu `BLOOD` alpha 0.88 + `WHITE` alpha 0.84 (không dùng `'lighter'`) để không thành đốm trắng cháy; evolve flash cũng vẽ kiểu cel + twinkle lớn.
+- **Nhân vật**: đầu to chibi, mắt long lanh nhiều lớp, lông mày/miệng theo trạng thái, má hồng; 12 dạng khác silhouette (tai/sừng/mũ/cánh/đuôi/giáp) + 12 vũ khí riêng, mỗi cấp 1 màu chính + 1 màu phụ.
+- **Arena**: sàn gạch đá + rune khắc, bàn thờ trung tâm có vòng phép xoay (hình sao/tam giác), tường neon dày có gạch, trụ pha lê, tinh thể XP lõi sáng viền tối.
+- **Menu là sân đấu sống** (`MenuBackdrop.ts`, mode `'menu' | 'lobby'`): arena prerender + bàn thờ + trụ + 3 chibi biểu diễn (Imp trái, Holy Knight phải, **quán quân giữa sân** mặc định Tier 12 Neon God, đổi bằng `setFeaturedTier` khi bấm dải tiến hóa) + tinh thể XP + ember, chạy chỉ khi màn hình hiển thị, tôn trọng `prefers-reduced-motion`.
+- **Chibi tĩnh trong UI** (`chibiIcon.ts`): `drawChibiIcon(canvas, tier, sizeCss, { accent, aura, facing, portrait, tint })` dùng cho dải 12 dạng, preview hồ sơ (128px), chân dung HUD, avatar lobby (`tint` nhuộm hue theo màu người chơi), orb bục kết quả; tự fit chibi cấp cao trong khung.
+- **UI**: panel nền đặc viền mực 3px + bóng đổ cứng; nút bevel vàng `#ffc83d` (chính), xanh `#2a72c9` (phụ), đỏ `#e2334f` (nguy hiểm), cam `#ff8f3f` (mời phòng); input rãnh chìm. Không dùng `backdrop-filter`/`filter: blur` ở bất kỳ đâu trong `src/styles/`.
+- **Bảng màu pastel** (`:root[data-style='pastel']`): giữ nguyên bố cục, chỉ đổi token màu.

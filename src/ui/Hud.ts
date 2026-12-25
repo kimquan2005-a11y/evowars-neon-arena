@@ -6,6 +6,7 @@ import { formatTime, MODE_LABELS } from '../shared/constants';
 import { getEvolution } from '../shared/evolution';
 import { BUFF_ITEM, BUFF_KINDS, ITEMS } from '../shared/items';
 import type { BuffKind, LobbyState, MatchStage, PlayerSnapshot, Snapshot } from '../shared/types';
+import { drawChibiIcon } from '../render/chibiIcon';
 import { button, el, setText, setWidth, show, svgIcon, toggleFullscreen } from './dom';
 
 export interface HudCallbacks {
@@ -49,6 +50,8 @@ export class Hud {
   // Left panel
   private readonly leftPanel: HTMLElement;
   private readonly portrait: HTMLDivElement;
+  private readonly portraitCanvas: HTMLCanvasElement;
+  private portraitTierDrawn = -1;
   private readonly portraitTier: HTMLSpanElement;
   private readonly nameEl: HTMLDivElement;
   private readonly tierEl: HTMLDivElement;
@@ -144,6 +147,9 @@ export class Hud {
     this.leftPanel = el('section', 'hud-panel hud-left');
     const idRow = el('div', 'hud-id');
     this.portrait = el('div', 'hud-portrait');
+    this.portraitCanvas = el('canvas', 'hud-portrait-canvas');
+    this.portraitCanvas.setAttribute('aria-hidden', 'true');
+    this.portrait.appendChild(this.portraitCanvas);
     this.portraitTier = el('span', 'hud-portrait-tier', '1');
     this.portrait.appendChild(this.portraitTier);
     const idText = el('div', 'hud-idtext');
@@ -518,6 +524,10 @@ export class Hud {
         this.leftPanel.style.setProperty('--aura-color', local.aura);
         this.portrait.style.setProperty('--tier-color', local.color);
         this.portraitTier.style.color = local.color;
+      }
+      if (local.tier !== this.portraitTierDrawn) {
+        this.portraitTierDrawn = local.tier;
+        drawChibiIcon(this.portraitCanvas, local.tier, 44, { accent: local.color, facing: 0.3, portrait: true });
       }
       this.leftPanel.classList.toggle('max-tier', local.tier >= MAX_TIER);
 

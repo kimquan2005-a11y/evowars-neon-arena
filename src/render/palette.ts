@@ -5,6 +5,7 @@ export interface VisualPalette {
   VOID: string; NIGHT: string; ABYSS: string; DEEP: string;
   CYAN: string; MAGENTA: string; VIOLET: string; EMBER: string; TOXIC: string; BLOOD: string;
   TEXT: string; TEXT_DIM: string; WHITE: string; GOLD: string; ICE: string;
+  INK: string; STONE: string; STONE_DARK: string; STONE_LIGHT: string;
 }
 
 /** Cyber Neon (mặc định) — vực tối xanh tím, neon gắt. */
@@ -13,6 +14,7 @@ const CYBER_PALETTE: VisualPalette = {
   CYAN: '#3ef2ff', MAGENTA: '#ff3ea5', VIOLET: '#9b5cff', EMBER: '#ffb347',
   TOXIC: '#7cff6b', BLOOD: '#ff3b5c', TEXT: '#e8f6ff', TEXT_DIM: '#8b93b8',
   WHITE: '#ffffff', GOLD: '#ffd166', ICE: '#cfe9ff',
+  INK: '#0a0716', STONE: '#2a2552', STONE_DARK: '#181533', STONE_LIGHT: '#3b3574',
 };
 
 /** Anime Pastel — hoàng hôn oải hương, neon pastel dịu mắt. */
@@ -21,6 +23,7 @@ const PASTEL_PALETTE: VisualPalette = {
   CYAN: '#8fe8ff', MAGENTA: '#ff9bd2', VIOLET: '#c3a8ff', EMBER: '#ffd9a0',
   TOXIC: '#aef2b8', BLOOD: '#ff8fa9', TEXT: '#fff4fb', TEXT_DIM: '#d6c6ec',
   WHITE: '#ffffff', GOLD: '#ffe39a', ICE: '#fff0fa',
+  INK: '#140f2c', STONE: '#5a4b95', STONE_DARK: '#3a2f6a', STONE_LIGHT: '#7d6cbd',
 };
 
 export const PALETTE: VisualPalette = { ...CYBER_PALETTE };
@@ -42,6 +45,10 @@ export let TEXT_DIM = PALETTE.TEXT_DIM;
 export let WHITE = PALETTE.WHITE;
 export let GOLD = PALETTE.GOLD;
 export let ICE = PALETTE.ICE;
+export let INK = PALETTE.INK;
+export let STONE = PALETTE.STONE;
+export let STONE_DARK = PALETTE.STONE_DARK;
+export let STONE_LIGHT = PALETTE.STONE_LIGHT;
 
 export let VISUAL_STYLE: VisualStyle = 'cyber';
 
@@ -53,6 +60,7 @@ export function applyVisualStyle(style: VisualStyle): void {
   CYAN = src.CYAN; MAGENTA = src.MAGENTA; VIOLET = src.VIOLET; EMBER = src.EMBER;
   TOXIC = src.TOXIC; BLOOD = src.BLOOD; TEXT = src.TEXT; TEXT_DIM = src.TEXT_DIM;
   WHITE = src.WHITE; GOLD = src.GOLD; ICE = src.ICE;
+  INK = src.INK; STONE = src.STONE; STONE_DARK = src.STONE_DARK; STONE_LIGHT = src.STONE_LIGHT;
   VISUAL_STYLE = style;
 }
 
