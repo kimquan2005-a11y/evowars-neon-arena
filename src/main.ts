@@ -8,7 +8,7 @@ import { applyVisualStyle } from './render/palette';
 import { AudioEngine } from './audio/AudioEngine';
 import { TouchControls } from './ui/TouchControls';
 import { InputController } from './ui/InputController';
-import { MenuScreen, type MenuCallbacks } from './ui/MenuScreen';
+import { MenuScreen, type MenuAuthView, type MenuCallbacks, type MenuRoomView } from './ui/MenuScreen';
 import { LobbyScreen, type LobbyCallbacks, type LobbyView } from './ui/LobbyScreen';
 import { Hud } from './ui/Hud';
 import {
@@ -16,11 +16,21 @@ import {
   type ResultsView,
 } from './ui/Overlays';
 import { getInviteCodeFromUrl, loadSettings, saveSettings, type PersistedSettings } from './ui/settings';
-import { sanitizeProfile } from './shared/constants';
+import {
+  DEFAULT_PROFILE, DEFAULT_SKIN, MAX_HUMANS, sanitizeAvatarUrl, sanitizeProfile,
+} from './shared/constants';
 import { getEvolution } from './shared/evolution';
 import { ENDLESS, getTierBalance } from './shared/balance';
 import { ITEMS } from './shared/items';
 import type { GameEvent, LobbyState, PickupKind, PlayerProfile, Snapshot, VisualStyle } from './shared/types';
+import {
+  createDefaultStats, createProfileAdapter, ownerKeyForSub, GUEST_OWNER_KEY, MAX_TIER_INDEX,
+  applyRecordToProfile, type ProfileAdapter, type WarriorRecord, type WarriorStats,
+} from './auth/ProfileAdapter';
+import { GoogleAuthController, loadGoogleSession, type GoogleIdentity } from './auth/googleAuth';
+import {
+  RoomDirectory, RoomPresencePublisher, type DirectoryState, type PresenceDetails, type RoomDirectoryEntry,
+} from './network/roomDirectory';
 
 /**
  * Composition root: wires RoomSession (network/authority), MatchRenderer,
@@ -35,8 +45,9 @@ function errorText(e: unknown): string {
   return 'Đã xảy ra lỗi không xác định. Thử lại nhé.';
 }
 
+/** Invite link dùng hash (`#room=CODE`) để không bị server/CDN cắt query và không rò rỉ qua referrer. */
 function buildInviteUrl(code: string): string {
-  return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+  return `${window.location.origin}${window.location.pathname}#room=${encodeURIComponent(code)}`;
 }
 
 // ── Root DOM layers ───────────────────────────────────────────────────────────
@@ -149,6 +160,209 @@ let prevCountdownNum = -1;
 let resultsShown = false;
 let hostLeftMode: SessionMode = 'p2p-client';
 
+// ── Google identity + synced warrior profile ──────────────────────────────────
+const profileAdapter: ProfileAdapter = createProfileAdapter();
+let googleUser: GoogleIdentity | null = loadGoogleSession()?.user ?? null;
+let activeOwnerKey = ownerKeyForSub(googleUser?.sub);
+let warriorStats: WarriorStats = createDefaultStats();
+/** Guest profile (name/color/aura) kept in memory while signed in with Google. */
+let guestBaseProfile: PlayerProfile = googleUser ? sanitizeProfile(DEFAULT_PROFILE, 0) : sanitizeProfile(settings.profile, 0);
+
+const auth = new GoogleAuthController({
+  onCredential: (credential) => {
+    try {
+      const user = auth.acceptCredential(credential);
+      void handleGoogleSignedIn(user);
+    } catch (e) {
+      menu.setStatus(errorText(e), 'error');
+    }
+  },
+  onError: (message) => {
+    menu.setStatus(`${message} Bạn vẫn có thể chơi với tư cách Khách (Guest).`, 'error');
+  },
+});
+
+function currentRecord(): WarriorRecord {
+  const clean = sanitizeProfile(settings.profile, 0);
+  return {
+    version: 1,
+    displayName: clean.name,
+    color: clean.color,
+    aura: clean.aura,
+    skin: clean.skin ?? DEFAULT_SKIN,
+    stats: { ...warriorStats },
+    updatedAt: Date.now(),
+  };
+}
+
+/** Lưu hồ sơ chiến binh hiện tại vào bucket theo `sub` Google (hoặc bucket Khách). */
+async function persistWarriorRecord(): Promise<void> {
+  try {
+    await profileAdapter.save(activeOwnerKey, currentRecord());
+  } catch {
+    /* storage bị chặn — hồ sơ vẫn ở bộ nhớ phiên hiện tại */
+  }
+}
+
+function pushAuthUi(): void {
+  const clean = sanitizeProfile(settings.profile, 0);
+  const view: MenuAuthView = {
+    configured: auth.configured,
+    signedIn: googleUser !== null,
+    userName: googleUser ? clean.name : 'Chơi với tư cách Khách (Guest)',
+    email: googleUser?.email ?? '',
+    avatar: googleUser ? sanitizeAvatarUrl(googleUser.picture) : '',
+    verified: googleUser !== null && clean.verified === true,
+    stats: { ...warriorStats },
+  };
+  menu.setAuth(view);
+}
+
+/** Đổi chủ thể hồ sơ (Google `sub` ↔ Khách): lưu bucket cũ, nạp bucket mới. */
+async function switchOwner(nextUser: GoogleIdentity | null): Promise<void> {
+  await persistWarriorRecord();
+  if (activeOwnerKey === GUEST_OWNER_KEY) guestBaseProfile = sanitizeProfile(settings.profile, 0);
+  googleUser = nextUser;
+  activeOwnerKey = ownerKeyForSub(nextUser?.sub);
+  const record = await profileAdapter.load(activeOwnerKey).catch(() => null);
+  let next: PlayerProfile;
+  if (nextUser) {
+    const identityBase = sanitizeProfile({
+      name: nextUser.name,
+      color: DEFAULT_PROFILE.color,
+      aura: DEFAULT_PROFILE.aura,
+      skin: DEFAULT_SKIN,
+      sub: nextUser.sub,
+      email: nextUser.email,
+      avatar: sanitizeAvatarUrl(nextUser.picture),
+      verified: nextUser.emailVerified === true,
+    }, 0);
+    next = applyRecordToProfile(identityBase, record);
+  } else {
+    next = applyRecordToProfile(sanitizeProfile(guestBaseProfile, 0), record);
+  }
+  settings.profile = next;
+  saveSettings(settings);
+  warriorStats = record ? { ...record.stats } : createDefaultStats();
+  menu.setProfile(next);
+  pushAuthUi();
+  await persistWarriorRecord();
+}
+
+async function handleGoogleSignedIn(user: GoogleIdentity): Promise<void> {
+  audio.unlock();
+  audio.playNotice();
+  menu.setStatus('Đang đồng bộ hồ sơ Google...', 'info');
+  try {
+    await switchOwner(user);
+    menu.setStatus(`Đã xác thực Google · Xin chào ${settings.profile.name}!`, 'success');
+    toasts.push('Đăng nhập Google thành công — hồ sơ chiến binh được lưu theo tài khoản.', 'success');
+  } catch (e) {
+    menu.setStatus(errorText(e), 'error');
+  }
+}
+
+async function signOutToGuest(): Promise<void> {
+  if (!googleUser) return;
+  auth.signOut();
+  await switchOwner(null);
+  menu.setStatus('Đã đăng xuất. Bạn đang chơi với tư cách Khách (Guest).', 'info');
+}
+
+/** Nạp lại hồ sơ đã lưu của danh tính hiện tại (Google session khôi phục sau reload). */
+async function restoreIdentityAtBoot(): Promise<void> {
+  if (!googleUser) {
+    // Khách: dùng hồ sơ đã lưu trong settings + bucket Khách (nếu có).
+    const record = await profileAdapter.load(activeOwnerKey).catch(() => null);
+    settings.profile = applyRecordToProfile(sanitizeProfile(settings.profile, 0), record);
+    warriorStats = record ? { ...record.stats } : createDefaultStats();
+    saveSettings(settings);
+    menu.setProfile(settings.profile);
+    pushAuthUi();
+    return;
+  }
+  await switchOwner(googleUser);
+}
+
+// ── Public room directory (MQTT WSS, chỉ kết nối khi người dùng bấm quét / bật công khai) ──
+const directory = new RoomDirectory();
+const presence = new RoomPresencePublisher();
+let roomsRenderKey = '';
+
+function toMenuRoom(e: RoomDirectoryEntry): MenuRoomView {
+  return {
+    code: e.code,
+    hostName: e.hostName,
+    hostAvatar: e.hostAvatar,
+    hostVerified: e.hostVerified,
+    mode: e.mode,
+    players: e.players,
+    humans: e.humans,
+    maxPlayers: e.maxPlayers,
+    difficulty: e.difficulty,
+    durationSec: e.durationSec,
+    pingMs: e.pingMs,
+    full: e.full,
+  };
+}
+
+function pushDirectoryUi(): void {
+  const status: DirectoryState = directory.status;
+  const rooms = directory.rooms.map(toMenuRoom);
+  const key = `${status}|${directory.ping ?? ''}|${rooms.map((r) => `${r.code}:${r.humans}:${r.players}:${r.pingMs ?? ''}:${r.full ? 1 : 0}`).join(',')}`;
+  if (key === roomsRenderKey) return;
+  roomsRenderKey = key;
+  menu.setRooms(status, rooms, directory.ping);
+}
+
+directory.onChange(() => pushDirectoryUi());
+
+function resetDirectory(): void {
+  directory.stop();
+  roomsRenderKey = '';
+  menu.setRooms('idle', [], null);
+}
+
+function scanPublicRooms(): void {
+  roomsRenderKey = '';
+  void directory.scan().then(() => pushDirectoryUi());
+  pushDirectoryUi();
+}
+
+function presenceDetailsFor(s: RoomSession, lobby: LobbyState): PresenceDetails | null {
+  if (s.mode !== 'p2p-host' || lobby.phase !== 'lobby' || lobby.isPublic !== true) return null;
+  const host = lobby.players.find((p) => p.id === lobby.hostId) ?? lobby.players.find((p) => !p.isBot);
+  if (!host) return null;
+  return {
+    code: lobby.roomCode,
+    hostName: host.name,
+    hostAvatar: host.avatar ?? '',
+    hostVerified: host.verified === true,
+    mode: lobby.settings.mode,
+    players: lobby.players.length,
+    humans: lobby.players.filter((p) => !p.isBot).length,
+    maxPlayers: MAX_HUMANS,
+    difficulty: lobby.settings.botDifficulty,
+    durationSec: lobby.settings.durationSec,
+  };
+}
+
+/** Đăng/khuếch tán hiện diện phòng công khai khi host mở phòng ở lobby; gỡ ngay khi tắt/khóa/rời. */
+function syncPresence(lobby: LobbyState | null): void {
+  const s = session;
+  const details = s && lobby ? presenceDetailsFor(s, lobby) : null;
+  if (!details) {
+    if (presence.wanted) presence.stop();
+    return;
+  }
+  if (presence.wanted) presence.update(details);
+  else presence.start(details);
+}
+
+function stopPresence(): void {
+  if (presence.wanted) presence.stop();
+}
+
 // ── Profile / mute callbacks ──────────────────────────────────────────────────
 function persistProfile(profile: PlayerProfile): PlayerProfile {
   const clean = sanitizeProfile(profile, 0);
@@ -220,6 +434,8 @@ const menuCb: MenuCallbacks = {
   onProfileChange(profile) {
     settings.profile = sanitizeProfile(profile, 0);
     saveSettings(settings);
+    void persistWarriorRecord();
+    pushAuthUi();
   },
   onMuteToggle() {
     toggleMute();
@@ -238,6 +454,39 @@ const menuCb: MenuCallbacks = {
     settings.serverUrl = url;
     saveSettings(settings);
   },
+  onScanRooms() {
+    audio.unlock();
+    audio.playClick();
+    scanPublicRooms();
+  },
+  async onGoogleMount(host) {
+    if (!auth.configured) return false;
+    return auth.renderStandardButton(host);
+  },
+  onGoogleSignIn() {
+    audio.unlock();
+    audio.playClick();
+    if (!auth.configured) {
+      menu.setStatus('Google Sign-In chưa được cấu hình trên bản này. Bạn vẫn chơi đầy đủ với tư cách Khách (Guest).', 'info');
+      return;
+    }
+    void auth.signIn().then((ok) => {
+      if (!ok) menu.setStatus('Không mở được đăng nhập Google. Thử lại hoặc chơi với tư cách Khách (Guest).', 'error');
+    });
+  },
+  onGuestMode() {
+    audio.playClick();
+    if (googleUser) {
+      void signOutToGuest();
+      return;
+    }
+    menu.setStatus('Bạn đang chơi với tư cách Khách (Guest). Nhập tên, chọn màu và bấm "Chơi ngay" hoặc tạo phòng!', 'info');
+    menu.focusName();
+  },
+  onSignOut() {
+    audio.playClick();
+    void signOutToGuest();
+  },
 };
 
 const lobbyCb: LobbyCallbacks = {
@@ -249,6 +498,7 @@ const lobbyCb: LobbyCallbacks = {
     audio.unlock();
     audio.playClick();
     lockLandscape();
+    stopPresence();
     session?.startMatch();
   },
   onSettings(next) {
@@ -263,6 +513,16 @@ const lobbyCb: LobbyCallbacks = {
   onToast(message, kind) {
     toasts.push(message, kind);
   },
+  onPublicToggle(isPublic) {
+    audio.unlock();
+    audio.playClick();
+    session?.setPublic(isPublic);
+  },
+  onKick(targetId) {
+    audio.unlock();
+    audio.playClick();
+    session?.kick(targetId);
+  },
 };
 
 const menu = new MenuScreen(menuHost, menuCb, {
@@ -274,6 +534,7 @@ const menu = new MenuScreen(menuHost, menuCb, {
   visualStyle: settings.visualStyle,
 });
 const lobbyScreen = new LobbyScreen(lobbyHost, lobbyCb);
+pushAuthUi();
 
 // ── Touch mode ────────────────────────────────────────────────────────────────
 function wantsTouch(): boolean {
@@ -425,6 +686,7 @@ function lobbyViewFor(s: RoomSession, lobby: LobbyState): LobbyView {
     mode: s.mode,
     status: s.connectionStatus,
     inviteUrl: s.mode === 'local' ? '' : buildInviteUrl(lobby.roomCode),
+    isPublic: lobby.isPublic === true,
   };
 }
 
@@ -434,8 +696,10 @@ function handleLobby(lobby: LobbyState): void {
   if (lobby.phase === 'lobby') {
     if (screen !== 'lobby') enterLobbyScreen();
     lobbyScreen.update(lobby, lobbyViewFor(s, lobby));
+    syncPresence(lobby);
     return;
   }
+  stopPresence();
   if (screen !== 'game') enterGameScreen();
 }
 
@@ -538,6 +802,14 @@ function handleResults(snap: Snapshot, localId: string): void {
     }
     if (local.rank === 1) audio.playWin();
     else audio.playLose();
+    // Cập nhật hồ sơ chiến binh theo danh tính hiện tại (Google sub hoặc Khách).
+    warriorStats = {
+      highestTier: Math.max(warriorStats.highestTier, Math.max(0, Math.min(MAX_TIER_INDEX, local.topTier))),
+      totalKills: warriorStats.totalKills + Math.max(0, local.kills),
+      matchesPlayed: warriorStats.matchesPlayed + 1,
+    };
+    void persistWarriorRecord();
+    pushAuthUi();
   }
   const view: ResultsView = {
     results,
@@ -604,6 +876,8 @@ function attachSession(s: RoomSession): void {
     previous.handlers = {};
     void previous.leave();
   }
+  stopPresence();
+  resetDirectory();
   session = s;
   hostLeft.hide();
   reconnect.set(false);
@@ -636,6 +910,10 @@ function attachSession(s: RoomSession): void {
       if (session !== s) return;
       handleRoomClosed(s, reason);
     },
+    onKicked: (reason) => {
+      if (session !== s) return;
+      handleKicked(s, reason);
+    },
     onStatus: (status) => {
       if (session !== s) return;
       handleStatus(s, status);
@@ -646,12 +924,13 @@ function attachSession(s: RoomSession): void {
     },
   };
 
-  // The invite query param is only needed on the menu; strip it once in a room.
+  // Invite code (#room=CODE mới hoặc ?room=CODE cũ) chỉ cần trên menu — xoá khi đã vào phòng.
   if (inviteCode) {
     inviteCode = '';
     try {
       const url = new URL(window.location.href);
       url.searchParams.delete('room');
+      if (/^#room=/i.test(url.hash)) url.hash = '';
       window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
     } catch { /* history API unavailable */ }
   }
@@ -678,6 +957,8 @@ function handleHostLeft(s: RoomSession, reason: string): void {
   if (session !== s) return;
   hostLeftMode = s.mode;
   session = null;
+  stopPresence();
+  resetDirectory();
   s.handlers = {};
   void s.leave();
   input.setEnabled(false);
@@ -689,6 +970,43 @@ function handleHostLeft(s: RoomSession, reason: string): void {
   renderer.setPaused(true);
   audio.playNotice();
   hostLeft.show(reason);
+}
+
+/** Host đã mời người chơi này ra khỏi phòng (kick): dọn phiên và về menu ngay. */
+function handleKicked(s: RoomSession, reason: string): void {
+  if (session !== s) return;
+  session = null;
+  stopPresence();
+  resetDirectory();
+  screen = 'menu';
+  document.body.dataset.screen = 'menu';
+  pauseOverlay.hide();
+  resultsOverlay.hide();
+  hostLeft.hide();
+  reconnect.set(false);
+  lobbyScreen.reset();
+  lobbyScreen.hide();
+  hud.hide();
+  hud.reset();
+  touch.setVisible(false);
+  input.setEnabled(false);
+  input.reset();
+  renderer.reset();
+  renderer.setPaused(true);
+  resultsShown = false;
+  prevStage = null;
+  s.handlers = {};
+  void s.leave();
+  menu.setBusy(null);
+  menu.setBest(settings.best);
+  menu.setMuted(settings.muted);
+  pushAuthUi();
+  menu.show();
+  applyTouchMode();
+  audio.playNotice();
+  const msg = reason || 'Bạn đã bị chủ phòng mời ra khỏi phòng.';
+  menu.setStatus(msg, 'error');
+  toasts.push(msg, 'warn', 4800);
 }
 
 async function createNewRoomAfterHostLeft(): Promise<void> {
@@ -716,6 +1034,8 @@ async function createNewRoomAfterHostLeft(): Promise<void> {
 function handleRoomClosed(s: RoomSession, reason: string): void {
   if (session !== s) return;
   session = null;
+  stopPresence();
+  resetDirectory();
   screen = 'menu';
   document.body.dataset.screen = 'menu';
   pauseOverlay.hide();
@@ -738,6 +1058,7 @@ function handleRoomClosed(s: RoomSession, reason: string): void {
   menu.setStatus('', 'info');
   menu.setBest(settings.best);
   menu.setMuted(settings.muted);
+  pushAuthUi();
   menu.show();
   applyTouchMode();
   audio.playNotice();
@@ -752,6 +1073,8 @@ function handleRoomClosed(s: RoomSession, reason: string): void {
 function leaveToMenu(): void {
   const s = session;
   session = null;
+  stopPresence();
+  resetDirectory();
   screen = 'menu';
   document.body.dataset.screen = 'menu';
   pauseOverlay.hide();
@@ -773,6 +1096,7 @@ function leaveToMenu(): void {
   menu.setStatus('', 'info');
   menu.setBest(settings.best);
   menu.setMuted(settings.muted);
+  pushAuthUi();
   menu.show();
   applyTouchMode();
   if (s) {
@@ -926,6 +1250,7 @@ reducedMotionQuery.addEventListener('change', () => {
 });
 
 window.addEventListener('beforeunload', () => {
+  try { presence.sayGoodbye(); } catch { /* page is unloading */ }
   const s = session;
   if (s && s.mode !== 'local') {
     try { void s.leave(); } catch { /* page is unloading */ }
@@ -942,6 +1267,7 @@ menu.setBest(settings.best);
 if (inviteCode) {
   menu.setStatus(`Bạn được mời vào phòng ${inviteCode}. Nhập tên và bấm "Vào phòng" để tham gia!`, 'info');
 }
+void restoreIdentityAtBoot();
 requestAnimationFrame(frame);
 
 // Debug handle for automated smoke tests / gallery captures (local host-only helpers; never sent over the wire).
@@ -985,6 +1311,17 @@ declare global {
       readonly renderPos: () => { x: number; y: number } | null;
       readonly eventCursor: () => number;
       readonly eventsSince: (cursor: number) => readonly DebugEventRecord[];
+      readonly authState: () => {
+        configured: boolean; signedIn: boolean; sub: string | null; name: string; verified: boolean; avatar: string;
+        stats: WarriorStats;
+      };
+      readonly signInWithGoogleCredential: (credential: string) => boolean;
+      readonly signOutGoogle: () => void;
+      readonly directoryStatus: () => DirectoryState;
+      readonly directoryPing: () => number | null;
+      readonly publicRooms: () => readonly MenuRoomView[];
+      readonly presenceStatus: () => DirectoryState;
+      readonly presenceWanted: () => boolean;
     };
   }
 }
@@ -1008,6 +1345,33 @@ window.__evowars = {
   renderPos: () => renderer.localVisualPosition,
   eventCursor: () => debugEventCursor,
   eventsSince: (cursor: number) => debugEvents.filter((r) => r.cursor > cursor),
+  authState: () => {
+    const clean = sanitizeProfile(settings.profile, 0);
+    return {
+      configured: auth.configured,
+      signedIn: googleUser !== null,
+      sub: googleUser?.sub ?? null,
+      name: clean.name,
+      verified: googleUser !== null && clean.verified === true,
+      avatar: googleUser ? sanitizeAvatarUrl(googleUser.picture) : '',
+      stats: { ...warriorStats },
+    };
+  },
+  signInWithGoogleCredential: (credential: string) => {
+    try {
+      const user = auth.acceptCredential(credential);
+      void handleGoogleSignedIn(user);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  signOutGoogle: () => { void signOutToGuest(); },
+  directoryStatus: () => directory.status,
+  directoryPing: () => directory.ping,
+  publicRooms: () => directory.rooms.map(toMenuRoom),
+  presenceStatus: () => presence.status,
+  presenceWanted: () => presence.wanted,
 };
 // Expose the smoothed FPS for the diagnostics hook without touching the HUD path.
 const origSetFps = hud.setFps.bind(hud);

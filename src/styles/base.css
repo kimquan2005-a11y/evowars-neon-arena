@@ -492,6 +492,19 @@ summary:focus-visible {
   border-color: rgba(190, 155, 255, 0.42);
 }
 
+.tag-google {
+  gap: 3px;
+  color: #06210b;
+  background: linear-gradient(180deg, #b9ffa6 0%, #6be35a 100%);
+  border-color: rgba(220, 255, 205, 0.7);
+}
+
+.tag-google svg {
+  width: 11px;
+  height: 11px;
+  flex: 0 0 auto;
+}
+
 .mute-icon {
   display: inline-flex;
   align-items: center;

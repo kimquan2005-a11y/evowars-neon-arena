@@ -1,13 +1,42 @@
 import {
-  AURA_PRESETS, COLOR_PRESETS, DEFAULT_PROFILE, GAME_SUBTITLE, GAME_TITLE,
-  isValidRoomCode, sanitizeRoomCode,
+  AURA_PRESETS, COLOR_PRESETS, DEFAULT_PROFILE, DIFFICULTY_LABELS, GAME_SUBTITLE, GAME_TITLE,
+  MODE_LABELS, formatDurationLabel, isValidRoomCode, sanitizeRoomCode,
 } from '../shared/constants';
 import { EVOLUTIONS } from '../shared/evolution';
-import type { PlayerProfile, VisualStyle } from '../shared/types';
+import type { BotDifficulty, GameMode, PlayerProfile, VisualStyle } from '../shared/types';
 import { MenuBackdrop } from '../render/MenuBackdrop';
 import { drawChibiIcon } from '../render/chibiIcon';
 import type { BestScore } from './settings';
 import { button, el, setText, show, svgIcon, toggleFullscreen } from './dom';
+
+export type RoomScanStatus = 'idle' | 'connecting' | 'online' | 'unavailable' | 'stopped';
+
+/** Account summary rendered in the menu (Google identity or Guest fallback). */
+export interface MenuAuthView {
+  configured: boolean;
+  signedIn: boolean;
+  userName: string;
+  email: string;
+  avatar: string;
+  verified: boolean;
+  stats: { highestTier: number; totalKills: number; matchesPlayed: number };
+}
+
+/** One public room card from the shared directory (display only). */
+export interface MenuRoomView {
+  code: string;
+  hostName: string;
+  hostAvatar: string;
+  hostVerified: boolean;
+  mode: GameMode;
+  players: number;
+  humans: number;
+  maxPlayers: number;
+  difficulty: BotDifficulty;
+  durationSec: number;
+  pingMs: number | null;
+  full: boolean;
+}
 
 export interface MenuCallbacks {
   onSolo(profile: PlayerProfile): void;
@@ -18,6 +47,16 @@ export interface MenuCallbacks {
   onServerUrlChange(serverUrl: string): void;
   /** Người chơi chọn bảng màu hiển thị Cyber Neon / Anime Pastel. */
   onVisualStyleChange(style: VisualStyle): void;
+  /** Quét danh bạ phòng công khai (chỉ gọi khi người dùng bấm Làm mới). */
+  onScanRooms(): void;
+  /** Render nút Google chuẩn (GIS) vào host; trả về false nếu Google chưa khả dụng. */
+  onGoogleMount(host: HTMLElement): Promise<boolean>;
+  /** Nút Google dự phòng (khi GIS không render được): mở luồng đăng nhập. */
+  onGoogleSignIn(): void;
+  /** Người chơi chọn tiếp tục với tư cách Khách (Guest). */
+  onGuestMode(): void;
+  /** Đăng xuất Google, quay về hồ sơ Khách. */
+  onSignOut(): void;
 }
 
 export interface MenuInit {
@@ -43,6 +82,13 @@ const ICON_WAVE = ['M20 11 C 22.5 13.5, 22.5 18.5, 20 21', 'M23.5 8 C 28 13, 28 
 const ICON_MUTE = ['M19 12 L27 20', 'M27 12 L19 20'];
 const ICON_TROPHY = ['M9 6 H23 V13 A7 7 0 0 1 9 13 Z', 'M9 8 H5 V11 C5 14 7 15 9 15', 'M23 8 H27 V11 C27 14 25 15 23 15', 'M16 20 V26', 'M11 26 H21'];
 const ICON_FULLSCREEN = ['M5 12 V5 H12', 'M20 5 H27 V12', 'M27 20 V27 H20', 'M12 27 H5 V20'];
+const ICON_USER = ['M16 15 A5.5 5.5 0 1 0 16 4 A5.5 5.5 0 1 0 16 15', 'M5 27 C5 21 9 18 16 18 C23 18 27 21 27 27'];
+const ICON_VERIFIED = ['M16 4 L27 9 V16 C27 23 22 27 16 29 C10 27 5 23 5 16 V9 Z', 'M11 16 L15 20 L22 12'];
+const ICON_REFRESH = ['M26 16 A10 10 0 1 1 21 7.5', 'M21 3 V8 H26'];
+const ICON_GOOGLE_BLUE = 'M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z';
+const ICON_GOOGLE_GREEN = 'M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z';
+const ICON_GOOGLE_YELLOW = 'M3.97 10.72A5.4 5.4 0 0 1 3.69 9c0-.6.1-1.18.28-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.82.96 4.05l3.01-2.33z';
+const ICON_GOOGLE_RED = 'M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58C13.46.9 11.43 0 9 0A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -66,6 +112,40 @@ function svgCircle(cx: number, cy: number, r: number, fill: string, stroke: stri
   c.setAttribute('stroke', stroke);
   c.setAttribute('stroke-width', String(width));
   return c;
+}
+
+/** Multicolour Google "G" glyph (official 4-colour mark, 18×18 viewBox). */
+function buildGoogleGlyph(): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 18 18');
+  svg.setAttribute('class', 'google-glyph');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const [d, fill] of [
+    [ICON_GOOGLE_BLUE, '#4285F4'],
+    [ICON_GOOGLE_GREEN, '#34A853'],
+    [ICON_GOOGLE_YELLOW, '#FBBC05'],
+    [ICON_GOOGLE_RED, '#EA4335'],
+  ] as const) {
+    const p = document.createElementNS(SVG_NS, 'path');
+    p.setAttribute('d', d);
+    p.setAttribute('fill', fill);
+    svg.appendChild(p);
+  }
+  return svg;
+}
+
+/** Safe visible initial for avatar fallbacks (host names are user-provided). */
+function avatarInitial(name: string): string {
+  const ch = Array.from(name.trim())[0];
+  return ch ? ch.toUpperCase() : '?';
+}
+
+function pingToneClass(ms: number | null): string {
+  if (ms === null) return 'tone-none';
+  if (ms <= 80) return 'tone-good';
+  if (ms <= 160) return 'tone-mid';
+  return 'tone-bad';
 }
 
 /** Drawn game emblem: inked shield + neon sword + spark. */
@@ -142,6 +222,34 @@ export class MenuScreen {
   private readonly muteBtn: HTMLButtonElement;
   private readonly muteLabel: HTMLSpanElement;
 
+  // Account / Google identity (hero top-right on wide screens)
+  private readonly accountCard: HTMLDivElement;
+  private readonly accountAvatar: HTMLSpanElement;
+  private readonly accountName: HTMLDivElement;
+  private readonly accountBadge: HTMLDivElement;
+  private readonly accountStats: HTMLDivElement;
+  private readonly googleArea: HTMLDivElement;
+  private readonly googleHost: HTMLDivElement;
+  private readonly googleFallbackBtn: HTMLButtonElement;
+  private readonly googleNote: HTMLDivElement;
+  private readonly guestBtn: HTMLButtonElement;
+  private readonly signOutBtn: HTMLButtonElement;
+  private readonly accountAvatarImg: HTMLImageElement;
+  private readonly accountAvatarFallback: HTMLSpanElement;
+  private accountAvatarUrl = '';
+  private authView: MenuAuthView | null = null;
+  private googleMounted = false;
+  private googleMountTried = false;
+  private googleMountSeq = 0;
+
+  // Public room directory browser
+  private readonly scanBtn: HTMLButtonElement;
+  private readonly scanLabel: HTMLSpanElement;
+  private readonly roomStatusEl: HTMLDivElement;
+  private readonly roomListEl: HTMLUListElement;
+  private lastRoomsSig = '';
+  private roomScanning = false;
+
   private statusHideTimer: number | null = null;
 
   constructor(host: HTMLElement, cb: MenuCallbacks, init: MenuInit) {
@@ -163,12 +271,13 @@ export class MenuScreen {
 
     const wrap = el('div', 'menu-wrap');
 
-    // ── Hero: emblem, chunky logo, tagline, feature chips ────────────────────
+    // ── Hero: emblem, chunky logo, tagline, feature chips + account card ─────
     const hero = el('header', 'menu-hero');
+    const heroMain = el('div', 'hero-main');
     const kicker = el('div', 'hero-kicker');
     kicker.appendChild(el('span', 'kicker-dot'));
     kicker.appendChild(el('span', '', 'ĐẤU TRƯỜNG 2D ONLINE · DARK NEON FANTASY'));
-    hero.appendChild(kicker);
+    heroMain.appendChild(kicker);
 
     const logoRow = el('div', 'logo-row');
     const emblem = el('div', 'logo-emblem');
@@ -179,9 +288,9 @@ export class MenuScreen {
     logo.appendChild(el('span', 'logo-main', GAME_TITLE));
     logo.appendChild(el('span', 'logo-sub', GAME_SUBTITLE));
     logoRow.appendChild(logo);
-    hero.appendChild(logoRow);
+    heroMain.appendChild(logoRow);
 
-    hero.appendChild(el(
+    heroMain.appendChild(el(
       'p', 'tagline',
       'Hóa thân thành chiến binh anime neon, săn XP, tiến hóa qua 30 cấp hình thái tối thượng và làm chủ đấu trường rộng lớn.',
     ));
@@ -198,7 +307,68 @@ export class MenuScreen {
       chip.appendChild(el('span', '', text));
       chips.appendChild(chip);
     }
-    hero.appendChild(chips);
+    heroMain.appendChild(chips);
+    hero.appendChild(heroMain);
+
+    // ── Account card: Google Sign-In / Guest identity + warrior record ───────
+    this.accountCard = el('div', 'account-card');
+    this.accountCard.setAttribute('aria-label', 'Tài khoản người chơi');
+    const accTop = el('div', 'account-top');
+    this.accountAvatar = el('span', 'account-avatar');
+    this.accountAvatarFallback = el('span', 'account-avatar-fallback');
+    this.accountAvatarFallback.appendChild(svgIcon(ICON_USER, '0 0 32 32', 2.6));
+    this.accountAvatar.appendChild(this.accountAvatarFallback);
+    this.accountAvatarImg = el('img', 'account-avatar-img hidden') as HTMLImageElement;
+    this.accountAvatarImg.alt = '';
+    this.accountAvatarImg.referrerPolicy = 'no-referrer';
+    this.accountAvatarImg.decoding = 'async';
+    this.accountAvatarImg.addEventListener('error', () => {
+      this.accountAvatarImg.classList.add('hidden');
+      this.accountAvatarFallback.classList.remove('hidden');
+    });
+    this.accountAvatar.appendChild(this.accountAvatarImg);
+    accTop.appendChild(this.accountAvatar);
+    const accInfo = el('div', 'account-info');
+    this.accountName = el('div', 'account-name', 'Khách (Guest)');
+    this.accountBadge = el('div', 'account-badge', 'Chơi với tư cách Khách');
+    accInfo.appendChild(this.accountName);
+    accInfo.appendChild(this.accountBadge);
+    accTop.appendChild(accInfo);
+    this.accountCard.appendChild(accTop);
+
+    this.accountStats = el('div', 'account-stats', 'Cấp cao nhất 1/30 · 0 kill · 0 trận');
+    this.accountCard.appendChild(this.accountStats);
+
+    // Google area: official GIS button (when configured) + custom fallback.
+    this.googleArea = el('div', 'account-google');
+    this.googleHost = el('div', 'google-btn-host');
+    this.googleHost.setAttribute('aria-label', 'Đăng nhập bằng Google');
+    this.googleArea.appendChild(this.googleHost);
+    this.googleFallbackBtn = button('btn btn-google-fallback', '', () => {
+      this.cb.onGoogleSignIn();
+    }, { ariaLabel: 'Đăng nhập bằng Google' });
+    this.googleFallbackBtn.appendChild(buildGoogleGlyph());
+    this.googleFallbackBtn.appendChild(el('span', '', 'Đăng nhập bằng Google'));
+    this.googleArea.appendChild(this.googleFallbackBtn);
+    this.googleNote = el('div', 'account-google-note', '');
+    this.googleArea.appendChild(this.googleNote);
+    this.accountCard.appendChild(this.googleArea);
+
+    const accActions = el('div', 'account-actions');
+    this.guestBtn = button('btn btn-guest', '', () => {
+      this.cb.onGuestMode();
+    }, { ariaLabel: 'Chơi với tư cách Khách (Guest)' });
+    this.guestBtn.appendChild(svgIcon(ICON_USER, '0 0 32 32', 2.6));
+    this.guestBtn.appendChild(el('span', '', 'Chơi với tư cách Khách (Guest)'));
+    this.signOutBtn = button('btn btn-signout', '', () => {
+      this.cb.onSignOut();
+    }, { ariaLabel: 'Đăng xuất tài khoản Google' });
+    this.signOutBtn.appendChild(el('span', '', 'Đăng xuất'));
+    accActions.appendChild(this.guestBtn);
+    accActions.appendChild(this.signOutBtn);
+    this.accountCard.appendChild(accActions);
+
+    hero.appendChild(this.accountCard);
     wrap.appendChild(hero);
 
     // ── Profile card with live drawn chibi preview ───────────────────────────
@@ -362,6 +532,31 @@ export class MenuScreen {
     joinRow.appendChild(this.joinBtn);
     onlineGrid.appendChild(joinRow);
     playPanel.appendChild(onlineGrid);
+
+    // ── Public room browser (MQTT WSS directory, user-initiated scan) ────────
+    const roomBrowser = el('section', 'room-browser');
+    roomBrowser.setAttribute('aria-label', 'Phòng công khai');
+    const rbHead = el('div', 'room-browser-head');
+    const rbTitle = el('div', 'room-browser-title');
+    rbTitle.appendChild(el('span', 'room-browser-dot'));
+    rbTitle.appendChild(el('span', '', 'PHÒNG CÔNG KHAI'));
+    rbHead.appendChild(rbTitle);
+    this.scanBtn = button('btn btn-small btn-scan-rooms', '', () => {
+      if (this.roomScanning) return;
+      this.cb.onScanRooms();
+    }, { ariaLabel: 'Quét danh sách phòng công khai' });
+    this.scanBtn.appendChild(svgIcon(ICON_REFRESH, '0 0 32 32', 2.6));
+    this.scanLabel = el('span', 'scan-label', 'Làm mới');
+    this.scanBtn.appendChild(this.scanLabel);
+    rbHead.appendChild(this.scanBtn);
+    roomBrowser.appendChild(rbHead);
+    this.roomStatusEl = el('div', 'room-browser-status', '');
+    this.roomStatusEl.setAttribute('role', 'status');
+    this.roomStatusEl.setAttribute('aria-live', 'polite');
+    roomBrowser.appendChild(this.roomStatusEl);
+    this.roomListEl = el('ul', 'room-list hidden');
+    roomBrowser.appendChild(this.roomListEl);
+    playPanel.appendChild(roomBrowser);
 
     // Join code input behavior
     this.codeInput.addEventListener('input', () => {
@@ -581,6 +776,7 @@ export class MenuScreen {
     this.syncProfileUi();
     this.refreshServerUi();
     this.refreshJoinEnabled();
+    this.setRooms('idle', [], null);
   }
 
   /** Vẽ lại toàn bộ tranh anime (preview hồ sơ + 30 cấp tiến hóa) theo bảng màu hiện tại. */
@@ -668,9 +864,201 @@ export class MenuScreen {
     const ok = isValidRoomCode(code);
     this.joinBtn.disabled = this.busy || !ok;
     this.inviteGoBtn.disabled = this.busy;
+    for (const b of this.roomListEl.querySelectorAll<HTMLButtonElement>('.btn-room-join')) {
+      b.disabled = this.busy || b.dataset.full === '1';
+    }
+  }
+
+  // ── Google identity / account card ─────────────────────────────────────────
+  private async mountGoogleButton(): Promise<void> {
+    const seq = ++this.googleMountSeq;
+    let ok = false;
+    try {
+      ok = await this.cb.onGoogleMount(this.googleHost);
+    } catch {
+      ok = false;
+    }
+    if (seq !== this.googleMountSeq) return;
+    this.googleMounted = ok;
+    this.googleHost.classList.toggle('hidden', !ok);
+    if (!ok) this.googleHost.replaceChildren();
+    show(this.googleFallbackBtn, !ok);
+    if (!ok) {
+      setText(this.googleNote, 'Không tải được nút Google chuẩn (mạng chặn accounts.google.com?). Dùng nút đăng nhập dự phòng hoặc chơi Khách.');
+    }
+  }
+
+  private joinPublicRoom(code: string): void {
+    if (this.busy) return;
+    this.codeInput.value = sanitizeRoomCode(code);
+    this.refreshJoinEnabled();
+    void this.doJoin();
+  }
+
+  private buildRoomCard(r: MenuRoomView): HTMLLIElement {
+    const li = el('li', 'room-card');
+    li.dataset.code = r.code;
+    if (r.full) li.classList.add('is-full');
+
+    const avatar = el('span', 'room-avatar');
+    const fallback = el('span', 'room-avatar-fallback', avatarInitial(r.hostName));
+    avatar.appendChild(fallback);
+    if (r.hostAvatar) {
+      const img = el('img', 'room-avatar-img') as HTMLImageElement;
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.decoding = 'async';
+      img.src = r.hostAvatar;
+      img.addEventListener('error', () => {
+        img.classList.add('hidden');
+        fallback.classList.remove('hidden');
+      });
+      fallback.classList.add('hidden');
+      avatar.appendChild(img);
+    }
+    li.appendChild(avatar);
+
+    const body = el('div', 'room-body');
+    const head = el('div', 'room-head');
+    head.appendChild(el('span', 'room-host', r.hostName));
+    if (r.hostVerified) {
+      const vb = el('span', 'room-verified');
+      vb.title = 'Đã xác thực Google';
+      vb.appendChild(svgIcon(ICON_VERIFIED, '0 0 32 32', 3));
+      head.appendChild(vb);
+    }
+    head.appendChild(el('span', 'room-code-tag', r.code));
+    body.appendChild(head);
+
+    const meta = el('div', 'room-meta');
+    meta.appendChild(el('span', `room-chip mode tone-${r.mode}`, MODE_LABELS[r.mode].label));
+    meta.appendChild(el('span', 'room-chip', `${r.players}/${r.maxPlayers} chiến binh`));
+    meta.appendChild(el('span', 'room-chip', `${r.humans} người · Bot ${DIFFICULTY_LABELS[r.difficulty]}`));
+    meta.appendChild(el('span', 'room-chip', formatDurationLabel(r.durationSec)));
+    body.appendChild(meta);
+    li.appendChild(body);
+
+    const side = el('div', 'room-side');
+    const ping = el('span', `room-ping ${pingToneClass(r.pingMs)}`, r.pingMs !== null ? `${r.pingMs} ms` : '—');
+    ping.title = 'Ước tính độ trễ tới danh bạ phòng công khai';
+    side.appendChild(ping);
+    const joinBtn = button('btn btn-small btn-room-join', r.full ? 'Đã đầy' : 'Vào phòng', () => {
+      this.joinPublicRoom(r.code);
+    }, { ariaLabel: r.full ? `Phòng ${r.code} đã đầy` : `Vào phòng công khai ${r.code} của ${r.hostName}` });
+    joinBtn.dataset.code = r.code;
+    joinBtn.dataset.full = r.full ? '1' : '0';
+    joinBtn.disabled = r.full || this.busy;
+    side.appendChild(joinBtn);
+    li.appendChild(side);
+    return li;
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────
+  /** Cập nhật thẻ tài khoản (Google đã xác thực hoặc Khách) + thống kê hồ sơ. */
+  setAuth(view: MenuAuthView): void {
+    const prev = this.authView;
+    this.authView = view;
+    const signedIn = view.signedIn;
+    this.accountCard.classList.toggle('is-signed-in', signedIn);
+    this.accountCard.classList.toggle('is-guest', !signedIn);
+
+    const url = signedIn ? view.avatar : '';
+    if (url) {
+      if (url !== this.accountAvatarUrl) {
+        this.accountAvatarUrl = url;
+        this.accountAvatarImg.src = url;
+      }
+      this.accountAvatarImg.classList.remove('hidden');
+      this.accountAvatarFallback.classList.add('hidden');
+    } else {
+      if (this.accountAvatarUrl) {
+        this.accountAvatarUrl = '';
+        this.accountAvatarImg.removeAttribute('src');
+      }
+      this.accountAvatarImg.classList.add('hidden');
+      this.accountAvatarFallback.classList.remove('hidden');
+    }
+
+    setText(this.accountName, signedIn ? view.userName : 'Khách (Guest)');
+    this.accountName.title = signedIn ? (view.email || view.userName) : 'Chơi tự do, không cần tài khoản';
+
+    this.accountBadge.replaceChildren();
+    this.accountBadge.classList.toggle('is-verified', signedIn && view.verified);
+    if (signedIn && view.verified) {
+      this.accountBadge.appendChild(svgIcon(ICON_VERIFIED, '0 0 32 32', 2.8));
+      this.accountBadge.appendChild(el('span', '', 'Đã xác thực Google'));
+    } else {
+      this.accountBadge.appendChild(el('span', '', signedIn ? 'Tài khoản Google' : 'Chơi với tư cách Khách'));
+    }
+
+    const st = view.stats;
+    const topTier = Math.max(1, Math.min(30, st.highestTier + 1));
+    setText(this.accountStats, `Cấp cao nhất ${topTier}/30 · ${st.totalKills} kill · ${st.matchesPlayed} trận`);
+
+    show(this.googleArea, !signedIn);
+    show(this.signOutBtn, signedIn);
+    show(this.guestBtn, !signedIn);
+
+    if (!signedIn) {
+      if (view.configured) {
+        if (!prev || !prev.configured) {
+          setText(this.googleNote, 'Đăng nhập Google để lưu hồ sơ chiến binh theo tài khoản.');
+        }
+        if (!this.googleMounted && !this.googleMountTried) {
+          this.googleMountTried = true;
+          void this.mountGoogleButton();
+        }
+      } else {
+        this.googleMountTried = false;
+        show(this.googleHost, false);
+        show(this.googleFallbackBtn, true);
+        setText(this.googleNote, 'Chưa cấu hình VITE_GOOGLE_CLIENT_ID — bạn vẫn chơi đầy đủ với tư cách Khách (Guest).');
+      }
+    } else {
+      setText(this.googleNote, '');
+    }
+  }
+
+  /** Cập nhật danh sách phòng công khai (chỉ hiển thị dữ liệu từ RoomDirectory). */
+  setRooms(status: RoomScanStatus, rooms: readonly MenuRoomView[], ping: number | null): void {
+    const sig = `${status}|${ping ?? ''}|${rooms.map((r) => `${r.code}:${r.hostName}:${r.hostAvatar}:${r.hostVerified ? 1 : 0}:${r.mode}:${r.players}:${r.humans}:${r.maxPlayers}:${r.difficulty}:${r.durationSec}:${r.pingMs ?? ''}:${r.full ? 1 : 0}`).join(',')}`;
+    if (sig === this.lastRoomsSig) return;
+    this.lastRoomsSig = sig;
+
+    this.roomScanning = status === 'connecting';
+    this.scanBtn.disabled = this.roomScanning;
+    this.scanBtn.classList.toggle('is-scanning', this.roomScanning);
+    setText(this.scanLabel, this.roomScanning ? 'Đang quét...' : 'Làm mới');
+
+    let text = '';
+    if (status === 'connecting') {
+      text = `Đang kết nối danh bạ phòng công khai...${ping !== null ? ` (ping ~${ping} ms)` : ''}`;
+    } else if (status === 'online') {
+      text = rooms.length > 0
+        ? `Tìm thấy ${rooms.length} phòng công khai đang mở${ping !== null ? ` · ping danh bạ ~${ping} ms` : ''}`
+        : `Chưa có phòng công khai nào đang mở${ping !== null ? ` · ping danh bạ ~${ping} ms` : ''}. Tạo phòng và bật "Công khai phòng" để mọi người thấy!`;
+    } else if (status === 'unavailable') {
+      text = 'Không kết nối được danh bạ công khai (mạng chặn WebSocket?). Bạn vẫn tạo/vào phòng bằng mã bình thường.';
+    } else if (status === 'stopped') {
+      text = 'Danh bạ phòng công khai đã tắt.';
+    } else {
+      text = 'Bấm Làm mới để tìm phòng đang mở, hoặc nhập mã 5 ký tự để vào phòng riêng.';
+    }
+    this.roomStatusEl.className = `room-browser-status kind-${status}`;
+    setText(this.roomStatusEl, text);
+
+    this.roomListEl.replaceChildren();
+    show(this.roomListEl, rooms.length > 0);
+    for (const r of rooms) this.roomListEl.appendChild(this.buildRoomCard(r));
+  }
+
+  /** Focus ô tên hiển thị (chế độ Khách / nhập tên nhanh). */
+  focusName(): void {
+    this.nameInput.focus();
+    this.nameInput.select();
+  }
+
+  /** Vẽ lại toàn bộ tranh anime (preview hồ sơ + 30 cấp tiến hóa) theo bảng màu hiện tại. */
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.muteBtn.classList.toggle('is-muted', muted);
@@ -700,6 +1088,21 @@ export class MenuScreen {
     this.profile.name = profile.name;
     this.profile.color = profile.color;
     this.profile.aura = profile.aura;
+    this.profile.skin = profile.skin ?? this.profile.skin;
+    // Giữ danh tính Google đã xác thực để lobby/room công khai nhận avatar + huy hiệu.
+    if (profile.verified === true && profile.sub) {
+      this.profile.verified = true;
+      this.profile.sub = profile.sub;
+      if (profile.email) this.profile.email = profile.email;
+      else delete this.profile.email;
+      if (profile.avatar) this.profile.avatar = profile.avatar;
+      else delete this.profile.avatar;
+    } else {
+      delete this.profile.verified;
+      delete this.profile.sub;
+      delete this.profile.email;
+      delete this.profile.avatar;
+    }
     this.nameInput.value = profile.name;
     this.syncProfileUi();
   }

@@ -3,7 +3,7 @@ import {
   isValidRoomCode, sanitizeProfile, sanitizeRoomCode,
 } from '../shared/constants';
 import {
-  PROTOCOL_VERSION, type AdapterMessage, type C2HMessage, type H2CMessage,
+  PROTOCOL_VERSION, isC2H, isH2C, type AdapterMessage, type C2HMessage, type H2CMessage,
 } from '../shared/protocol';
 import type {
   ClientInput, LobbyState, PickupKind, PlayerProfile, RoomPhase, RoomSettings, Snapshot,
@@ -26,6 +26,8 @@ export interface SessionHandlers {
   onHostLeft?: (reason: string) => void;
   /** Host chủ động đóng phòng (VD hết giờ Đấu Trường Vô Tận); phiên đã được dọn sạch. */
   onRoomClosed?: (reason: string) => void;
+  /** Host đã mời người chơi này ra khỏi phòng (kick). */
+  onKicked?: (reason: string) => void;
   onStatus?: (status: ConnectionStatus) => void;
   onLatency?: (rttMs: number) => void;
 }
@@ -436,6 +438,9 @@ export class RoomSession {
       case 'hostLeft':
         this.handleHostLeft(msg.reason ?? 'Chủ phòng đã rời phòng.');
         break;
+      case 'kicked':
+        this.handleKicked(msg.reason || 'Bạn đã bị chủ phòng mời ra khỏi phòng.');
+        break;
       case 'roomClosed':
         this.handleRoomClosed(msg.reason ?? 'Phòng đã đóng.');
         break;
@@ -449,15 +454,16 @@ export class RoomSession {
     const auth = this.authority;
     if (auth) {
       // Host: only client→host messages are accepted; everything is validated in RoomAuthority.
+      if (!isC2H(msg)) return;
       if (msg.v !== PROTOCOL_VERSION && msg.t !== 'hello' && msg.t !== 'ping') return;
-      auth.handle(from, msg as C2HMessage);
+      auth.handle(from, msg);
       this.pumpOutbox();
       return;
     }
     // Client (including browser host on the Socket.io server): only host→client messages.
     if (this.hostSource && from !== this.hostSource) return;
-    if (msg.v !== PROTOCOL_VERSION) return;
-    this.deliverH2C(msg as H2CMessage);
+    if (!isH2C(msg) || msg.v !== PROTOCOL_VERSION) return;
+    this.deliverH2C(msg);
   }
 
   private sendHello(): void {
@@ -494,6 +500,14 @@ export class RoomSession {
     if (status === 'error' && this.everWelcomed && this.mode === 'server-host' && !this.lostHost) {
       this.handlers.onError?.('CONNECTION_FAILED', 'Mất kết nối tới máy chủ. Trận đấu có thể vẫn tiếp tục — hãy thử tải lại hoặc vào lại phòng.');
     }
+  }
+
+  private handleKicked(reason: string): void {
+    if (this.lostHost || this.left) return;
+    this.lostHost = true;
+    if (this.pingTimer !== null) { window.clearInterval(this.pingTimer); this.pingTimer = null; }
+    if (this.inputTimer !== null) { window.clearInterval(this.inputTimer); this.inputTimer = null; }
+    this.handlers.onKicked?.(reason);
   }
 
   private handleHostLeft(reason: string): void {
@@ -566,6 +580,17 @@ export class RoomSession {
 
   respawn(): void {
     this.emitC2H({ t: 'respawn', v: PROTOCOL_VERSION, seq: this.nextSeq() });
+  }
+
+  /** Host only: show/hide the room in the public room browser (authoritative lobby updates). */
+  setPublic(isPublic: boolean): void {
+    this.emitC2H({ t: 'lobbyMeta', v: PROTOCOL_VERSION, seq: this.nextSeq(), isPublic: isPublic === true });
+  }
+
+  /** Host only: remove a guest from the room. */
+  kick(targetId: string): void {
+    if (typeof targetId !== 'string' || !targetId) return;
+    this.emitC2H({ t: 'kick', v: PROTOCOL_VERSION, seq: this.nextSeq(), targetId });
   }
 
   /** Dev/test helper (host only): grant XP to the local participant. */

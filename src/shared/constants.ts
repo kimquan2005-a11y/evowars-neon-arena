@@ -209,17 +209,59 @@ export function isValidRoomCode(code: string): boolean {
 const COLOR_SET = new Set(COLOR_PRESETS.map((c) => c.hex.toLowerCase()));
 const AURA_SET = new Set(AURA_PRESETS.map((c) => c.hex.toLowerCase()));
 
+// ── Google identity fields (validated before they ever reach UI/network) ─────
+export const DEFAULT_SKIN = 'chibi';
+const SKIN_RE = /^[a-z0-9_-]{1,24}$/;
+const SUB_RE = /^[A-Za-z0-9_-]{1,64}$/;
+const EMAIL_RE = /^[^\s@<>]{1,64}@[^\s@<>]{1,120}$/;
+/** Google account avatars are served from lh3–lh6.googleusercontent.com over HTTPS. */
+const AVATAR_HOST_RE = /^lh[3-6]\.googleusercontent\.com$/i;
+
+export function sanitizeAvatarUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const s = raw.trim();
+  if (!s || s.length > 360) return '';
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:') return '';
+    if (!AVATAR_HOST_RE.test(u.hostname)) return '';
+    if (u.username || u.password) return '';
+    return u.toString();
+  } catch {
+    return '';
+  }
+}
+
+export function sanitizeDisplayName(raw: unknown, maxLen = 16): string {
+  return String(raw ?? '').replace(/[<>\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, maxLen);
+}
+
 export function sanitizeProfile(raw: unknown, fallbackIndex = 0): PlayerProfile {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<PlayerProfile>;
-  let name = String(r.name ?? '').replace(/[<>\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 16);
+  let name = sanitizeDisplayName(r.name, 16);
   if (!name) name = `Hiệp Sĩ ${1 + (fallbackIndex % 99)}`;
   const c = String(r.color ?? '').toLowerCase();
   const a = String(r.aura ?? '').toLowerCase();
-  return {
+  const skinRaw = typeof r.skin === 'string' ? r.skin.trim() : '';
+  const profile: PlayerProfile = {
     name,
     color: COLOR_SET.has(c) ? c : COLOR_PRESETS[fallbackIndex % COLOR_PRESETS.length]!.hex,
     aura: AURA_SET.has(a) ? a : AURA_PRESETS[fallbackIndex % AURA_PRESETS.length]!.hex,
+    skin: SKIN_RE.test(skinRaw) ? skinRaw : DEFAULT_SKIN,
   };
+  // Google identity fields are only kept for explicitly verified profiles.
+  if (r.verified === true) {
+    const sub = typeof r.sub === 'string' ? r.sub.trim() : '';
+    if (SUB_RE.test(sub)) {
+      profile.sub = sub;
+      profile.verified = true;
+      const email = typeof r.email === 'string' ? r.email.trim() : '';
+      if (EMAIL_RE.test(email) && email.length <= 120) profile.email = email;
+      const avatar = sanitizeAvatarUrl(r.avatar);
+      if (avatar) profile.avatar = avatar;
+    }
+  }
+  return profile;
 }
 
 export function sanitizeSettings(raw: unknown, fallback: RoomSettings = DEFAULT_SETTINGS): RoomSettings {

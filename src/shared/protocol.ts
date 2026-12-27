@@ -18,7 +18,11 @@ export type C2HMessage =
   | { t: 'input'; v: number; seq: number; input: ClientInput }
   | { t: 'respawn'; v: number; seq: number }
   | { t: 'ping'; v: number; seq: number; ts: number }
-  | { t: 'leave'; v: number; seq: number };
+  | { t: 'leave'; v: number; seq: number }
+  /** Host-only: remove a guest from the room (validated by RoomAuthority). */
+  | { t: 'kick'; v: number; seq: number; targetId: string }
+  /** Host-only: publish/hide the room in the public room browser (lobby only). */
+  | { t: 'lobbyMeta'; v: number; seq: number; isPublic: boolean };
 
 /** Host / Server → Client messages. */
 export type H2CMessage =
@@ -29,6 +33,8 @@ export type H2CMessage =
   | { t: 'error'; v: number; seq: number; code: string; message: string }
   | { t: 'notice'; v: number; seq: number; message: string; kind?: 'info' | 'warn' | 'success' }
   | { t: 'hostLeft'; v: number; seq: number; candidates: string[]; reason?: string }
+  /** Host removed this client from the room (kick). */
+  | { t: 'kicked'; v: number; seq: number; reason: string }
   /** Phòng chủ động đóng (VD hết 30 phút Đấu Trường Vô Tận); client dọn phiên và về menu. */
   | { t: 'roomClosed'; v: number; seq: number; reason?: string };
 
@@ -57,12 +63,19 @@ export function isAdapterMessage(raw: unknown): raw is AdapterMessage {
   return isObject(raw) && typeof raw.t === 'string' && typeof raw.v === 'number';
 }
 
+const C2H_TYPES: ReadonlySet<string> = new Set<string>([
+  'hello', 'ready', 'settings', 'start', 'toLobby', 'input', 'respawn', 'ping', 'leave', 'kick', 'lobbyMeta',
+]);
+const H2C_TYPES: ReadonlySet<string> = new Set<string>([
+  'welcome', 'lobby', 'snapshot', 'pong', 'error', 'notice', 'hostLeft', 'kicked', 'roomClosed',
+]);
+
 export function isC2H(raw: unknown): raw is C2HMessage {
-  return isObject(raw) && typeof raw.t === 'string' && raw.t !== 'relay';
+  return isObject(raw) && typeof raw.t === 'string' && C2H_TYPES.has(raw.t) && typeof raw.v === 'number';
 }
 
 export function isH2C(raw: unknown): raw is H2CMessage {
-  return isObject(raw) && typeof raw.t === 'string' && raw.t !== 'relay';
+  return isObject(raw) && typeof raw.t === 'string' && H2C_TYPES.has(raw.t) && typeof raw.v === 'number';
 }
 
 /** Socket.io room-level request/ack payloads. */

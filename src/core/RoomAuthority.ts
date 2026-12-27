@@ -49,6 +49,8 @@ export class RoomAuthority {
   hostId: string;
   phase: RoomPhase = 'lobby';
   settings: RoomSettings;
+  /** Host-controlled visibility in the public room browser (P2P lobby only). */
+  isPublic = false;
 
   private readonly humans = new Map<string, HumanSlot>();
   private sim: GameSim | null = null;
@@ -152,20 +154,17 @@ export class RoomAuthority {
     const players: LobbyPlayer[] = [];
     const host = this.humans.get(this.hostId);
     if (host) {
-      players.push({
-        id: host.id, name: host.profile.name, color: host.profile.color, aura: host.profile.aura,
-        ready: true, isHost: true,
-      });
+      players.push({ ...host.profile, id: host.id, ready: true, isHost: true });
     }
     for (const h of this.humans.values()) {
       if (h.id === this.hostId) continue;
-      players.push({
-        id: h.id, name: h.profile.name, color: h.profile.color, aura: h.profile.aura,
-        ready: h.ready, isHost: false,
-      });
+      players.push({ ...h.profile, id: h.id, ready: h.ready, isHost: false });
     }
     players.push(...this.botRoster());
-    return { roomCode: this.roomCode, hostId: this.hostId, phase: this.phase, settings: { ...this.settings }, players };
+    return {
+      roomCode: this.roomCode, hostId: this.hostId, phase: this.phase, settings: { ...this.settings },
+      players, isPublic: this.isPublic,
+    };
   }
 
   /** Non-draining snapshot for late reconnects. */
@@ -292,6 +291,20 @@ export class RoomAuthority {
         this.removeHuman(from, true);
         return;
       }
+      case 'kick': {
+        // Chỉ chủ phòng được mời người khác ra; không thể tự mời chính mình.
+        if (from !== this.hostId) return;
+        this.kickHuman(msg.targetId);
+        return;
+      }
+      case 'lobbyMeta': {
+        if (from !== this.hostId || this.phase !== 'lobby') return;
+        const next = msg.isPublic === true;
+        if (next === this.isPublic) return;
+        this.isPublic = next;
+        this.broadcastLobby();
+        return;
+      }
       default:
         return;
     }
@@ -394,6 +407,23 @@ export class RoomAuthority {
       // Server-mode host drop: transfer host duties immediately so the room lives on.
       this.transferHost(clientId);
     }
+  }
+
+  /** Host kick: notify the target, remove the human slot, keep the lobby consistent. */
+  private kickHuman(targetId: string): void {
+    if (typeof targetId !== 'string' || !targetId || targetId === this.hostId) return;
+    const h = this.humans.get(targetId);
+    if (!h) return;
+    this.queue(targetId, {
+      t: 'kicked', v: PROTOCOL_VERSION, seq: ++this.seq, reason: 'Bạn đã bị chủ phòng mời ra khỏi phòng.',
+    });
+    this.humans.delete(targetId);
+    this.lastInputSeq.delete(targetId);
+    this.buckets.delete(targetId);
+    if (this.sim) this.sim.removePlayer(targetId);
+    this.clampBotSetting();
+    if (this.humans.size > 0) this.notice(null, `${h.profile.name} đã bị chủ phòng mời ra khỏi phòng.`, 'warn');
+    if (this.phase === 'lobby') this.broadcastLobby();
   }
 
   private removeHuman(clientId: string, voluntary: boolean): void {

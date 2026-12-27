@@ -1,6 +1,6 @@
 /**
  * End-to-end smoke test for EvoWars: Neon Arena.
- * Usage: node tests/smoke.mjs [solo|mobile|evolve|p2p|endless|all]
+ * Usage: node tests/smoke.mjs [solo|mobile|evolve|p2p|online|endless|all]
  * Requires the dev server (or preview) to be running; override with BASE_URL.
  */
 import { chromium } from 'playwright';
@@ -895,6 +895,400 @@ async function testP2P(browser) {
   await ctxB.close();
 }
 
+// ── Online extras: Google identity + public room browser + hash invite + kick ─
+async function testOnline(browser) {
+  console.log('\n== ONLINE (Google identity, public room directory, #room invite, kick) ==');
+  const errors = [];
+  const ctxA = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const ctxB = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const a = await ctxA.newPage();
+  const b = await ctxB.newPage();
+  track(a, 'host', errors);
+  track(b, 'guest', errors);
+
+  const b64url = (obj) =>
+    Buffer.from(JSON.stringify(obj), 'utf8').toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+  const SUB = '109876543210987654321';
+  const AVATAR = 'https://lh3.googleusercontent.com/a/default-user=s96-c';
+  const jwt = `${b64url({ alg: 'RS256', typ: 'JWT' })}.${b64url({
+    iss: 'https://accounts.google.com',
+    aud: 'test-client-id.apps.googleusercontent.com',
+    sub: SUB,
+    email: 'host.demo@gmail.com',
+    email_verified: true,
+    name: 'HostGoogle',
+    picture: AVATAR,
+    exp: Math.floor(Date.now() / 1000) + 3600,
+  })}.sig`;
+  const NAME_SEL = 'input[aria-label="Tên hiển thị"]';
+
+  // 1. Guest fallback when VITE_GOOGLE_CLIENT_ID is unset (dev default) — no GIS script loaded.
+  await a.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await waitState(a, () => window.__evowars?.screen() === 'menu', 15000, 'A menu');
+  await a.waitForTimeout(450);
+  const guestUi = await a.evaluate(() => ({
+    configured: window.__evowars.authState().configured,
+    signedIn: window.__evowars.authState().signedIn,
+    googleArea: !document.querySelector('.account-google')?.classList.contains('hidden'),
+    guestBtn: !document.querySelector('.btn-guest')?.classList.contains('hidden'),
+    fallbackBtn: !document.querySelector('.btn-google-fallback')?.classList.contains('hidden'),
+    signOutHidden: document.querySelector('.btn-signout')?.classList.contains('hidden') ?? false,
+    gisScripts: Array.from(document.scripts).filter((s) => /accounts\.google\.com\/gsi\/client/.test(s.src)).length,
+    cardText: document.querySelector('.account-card')?.textContent ?? '',
+  }));
+  check(
+    'guest fallback available when Google Client ID unconfigured (no GIS script loaded)',
+    guestUi.configured === false && guestUi.signedIn === false && guestUi.googleArea && guestUi.guestBtn &&
+      guestUi.fallbackBtn && guestUi.signOutHidden && guestUi.gisScripts === 0 &&
+      guestUi.cardText.includes('Khách (Guest)') && guestUi.cardText.includes('Chơi với tư cách Khách'),
+    JSON.stringify(guestUi),
+  );
+
+  // 2. Fake Google credential → verified account card + persisted session + per-sub profile bucket.
+  const accepted = await a.evaluate((cred) => window.__evowars.signInWithGoogleCredential(cred), jwt);
+  check('fake Google credential accepted', accepted === true);
+  await waitState(a, () => window.__evowars?.authState()?.signedIn === true, 6000, 'A signed in');
+  await a.waitForTimeout(450);
+  const signed = await a.evaluate(({ sub, avatar }) => {
+    const st = window.__evowars.authState();
+    let session = null;
+    let profiles = {};
+    try { session = JSON.parse(localStorage.getItem('evowars.google.session.v1') || 'null'); } catch { /* ignore */ }
+    try { profiles = JSON.parse(localStorage.getItem('evowars.warriorProfiles.v1') || '{}'); } catch { /* ignore */ }
+    return {
+      signedIn: st.signedIn,
+      sub: st.sub,
+      name: st.name,
+      verified: st.verified,
+      avatar: st.avatar,
+      accountName: document.querySelector('.account-name')?.textContent ?? '',
+      badge: document.querySelector('.account-badge')?.textContent ?? '',
+      badgeVerified: document.querySelector('.account-badge')?.classList.contains('is-verified') ?? false,
+      cardSignedIn: document.querySelector('.account-card')?.classList.contains('is-signed-in') ?? false,
+      googleAreaHidden: document.querySelector('.account-google')?.classList.contains('hidden') ?? false,
+      signOutVisible: !document.querySelector('.btn-signout')?.classList.contains('hidden'),
+      avatarSrc: document.querySelector('.account-avatar-img')?.getAttribute('src') ?? '',
+      sessionSub: session?.user?.sub ?? null,
+      bucketName: profiles[`google:${sub}`]?.displayName ?? null,
+      bucketKeys: Object.keys(profiles).sort(),
+      expectedAvatar: avatar,
+    };
+  }, { sub: SUB, avatar: AVATAR });
+  check(
+    'Google sign-in shows verified account card, persists session + google:<sub> profile bucket',
+    signed.signedIn && signed.sub === SUB && signed.name === 'HostGoogle' && signed.verified === true && signed.avatar === AVATAR &&
+      signed.accountName === 'HostGoogle' && signed.badge.includes('Đã xác thực Google') && signed.badgeVerified && signed.cardSignedIn &&
+      signed.googleAreaHidden && signed.signOutVisible && signed.avatarSrc === AVATAR && signed.sessionSub === SUB &&
+      signed.bucketName === 'HostGoogle' && signed.bucketKeys.includes(`google:${SUB}`),
+    JSON.stringify(signed),
+  );
+
+  // Rename while signed in → saved into the Google bucket, keeping verified identity in settings.
+  await a.fill(NAME_SEL, 'HostNeon');
+  await a.waitForTimeout(400);
+  const renamed = await a.evaluate(({ sub, avatar }) => {
+    let profiles = {};
+    let settings = {};
+    try { profiles = JSON.parse(localStorage.getItem('evowars.warriorProfiles.v1') || '{}'); } catch { /* ignore */ }
+    try { settings = JSON.parse(localStorage.getItem('evowars.settings.v1') || '{}'); } catch { /* ignore */ }
+    return {
+      bucketName: profiles[`google:${sub}`]?.displayName ?? null,
+      guestName: profiles.guest?.displayName ?? null,
+      profileSub: settings.profile?.sub ?? null,
+      profileVerified: settings.profile?.verified === true,
+      profileAvatar: settings.profile?.avatar ?? '',
+      expectedAvatar: avatar,
+    };
+  }, { sub: SUB, avatar: AVATAR });
+  check(
+    'rename persists to google:<sub> bucket; settings keep verified Google identity',
+    renamed.bucketName === 'HostNeon' && renamed.guestName !== 'HostNeon' && renamed.profileSub === SUB &&
+      renamed.profileVerified && renamed.profileAvatar === AVATAR,
+    JSON.stringify(renamed),
+  );
+
+  // Reload → session + renamed profile restored from localStorage.
+  await a.reload({ waitUntil: 'domcontentloaded' });
+  await waitState(a, () => window.__evowars?.screen() === 'menu', 15000, 'A menu after reload');
+  const restoredOk = await a
+    .waitForFunction(() => window.__evowars?.authState()?.signedIn === true, undefined, { timeout: 7000 })
+    .then(() => true)
+    .catch(() => false);
+  await a.waitForTimeout(450);
+  const restored = await a.evaluate(() => ({
+    st: window.__evowars.authState(),
+    accountName: document.querySelector('.account-name')?.textContent ?? '',
+    nameInput: document.querySelector('input[aria-label="Tên hiển thị"]')?.value ?? '',
+    badge: document.querySelector('.account-badge')?.textContent ?? '',
+    signOutVisible: !document.querySelector('.btn-signout')?.classList.contains('hidden'),
+  }));
+  check(
+    'reload restores Google session + renamed profile (verified badge kept)',
+    restoredOk && restored.st.signedIn && restored.st.name === 'HostNeon' && restored.st.verified === true &&
+      restored.accountName === 'HostNeon' && restored.nameInput === 'HostNeon' &&
+      restored.badge.includes('Đã xác thực Google') && restored.signOutVisible,
+    JSON.stringify(restored),
+  );
+
+  // Sign out → back to Guest, session cleared, per-sub bucket kept; sign back in restores HostNeon.
+  await a.click('.btn-signout');
+  await waitState(a, () => window.__evowars?.authState()?.signedIn === false, 6000, 'A signed out');
+  await a.waitForTimeout(450);
+  const signedOut = await a.evaluate((sub) => {
+    let keys = [];
+    try { keys = Object.keys(JSON.parse(localStorage.getItem('evowars.warriorProfiles.v1') || '{}')).sort(); } catch { /* ignore */ }
+    return {
+      signedIn: window.__evowars.authState().signedIn,
+      sessionKey: localStorage.getItem('evowars.google.session.v1'),
+      accountName: document.querySelector('.account-name')?.textContent ?? '',
+      googleAreaVisible: !document.querySelector('.account-google')?.classList.contains('hidden'),
+      guestBtnVisible: !document.querySelector('.btn-guest')?.classList.contains('hidden'),
+      signOutHidden: document.querySelector('.btn-signout')?.classList.contains('hidden') ?? false,
+      bucketKeys: keys,
+      sub,
+    };
+  }, SUB);
+  check(
+    'sign out clears session, returns to Guest, keeps per-sub profile bucket',
+    signedOut.signedIn === false && signedOut.sessionKey === null && signedOut.accountName === 'Khách (Guest)' &&
+      signedOut.googleAreaVisible && signedOut.guestBtnVisible && signedOut.signOutHidden &&
+      signedOut.bucketKeys.includes(`google:${SUB}`),
+    JSON.stringify(signedOut),
+  );
+
+  const acceptedAgain = await a.evaluate((cred) => window.__evowars.signInWithGoogleCredential(cred), jwt);
+  await waitState(a, () => window.__evowars?.authState()?.signedIn === true, 6000, 'A signed in again');
+  await a.waitForTimeout(500);
+  const reSigned = await a.evaluate(() => ({
+    name: window.__evowars.authState().name,
+    accountName: document.querySelector('.account-name')?.textContent ?? '',
+    nameInput: document.querySelector('input[aria-label="Tên hiển thị"]')?.value ?? '',
+  }));
+  check(
+    'signing back in restores the saved Google profile (HostNeon)',
+    acceptedAgain === true && reSigned.name === 'HostNeon' && reSigned.accountName === 'HostNeon' && reSigned.nameInput === 'HostNeon',
+    JSON.stringify(reSigned),
+  );
+  await shot(a, 'online-host-menu-signed-in');
+
+  // 3. Host creates a P2P room; host row shows Google avatar + verified tag, public toggle default off.
+  await a.click('.btn-create');
+  await waitState(a, () => window.__evowars?.screen() === 'lobby' && window.__evowars?.roomCode()?.length === 5, 25000, 'A room created');
+  const code = await a.evaluate(() => window.__evowars.roomCode());
+  check('host created 5-char room', /^[A-HJ-NP-Z2-9]{5}$/.test(code || ''), `code=${code}`);
+  await a.waitForTimeout(500);
+
+  const lobbyInfo = (page) =>
+    page.evaluate((avatar) => {
+      const rows = Array.from(document.querySelectorAll('.player-row'));
+      const googleRow = rows.find((r) => r.querySelector('.tag-google'));
+      return {
+        rows: rows.length,
+        names: rows.map((r) => r.querySelector('.player-name')?.textContent ?? ''),
+        googleTags: document.querySelectorAll('.tag-google').length,
+        avatarImgs: document.querySelectorAll('.player-avatar-img').length,
+        googleRowName: googleRow?.querySelector('.player-name')?.textContent ?? '',
+        googleRowAvatar: googleRow?.querySelector('.player-avatar-img')?.getAttribute('src') ?? '',
+        googleRowAvatarOk: googleRow?.querySelector('.player-avatar-img')?.getAttribute('src') === avatar,
+        googleRowIsHost: !!googleRow?.querySelector('.tag-host'),
+        kickCount: document.querySelectorAll('.btn-kick').length,
+        publicBlockHidden: document.querySelector('.setting-public')?.classList.contains('hidden') ?? true,
+        toggleChecked: document.querySelector('.btn-public-toggle')?.getAttribute('aria-checked') ?? '',
+        toggleDisabled: document.querySelector('.btn-public-toggle')?.disabled ?? false,
+        publicState: document.querySelector('.public-state')?.textContent ?? '',
+      };
+    }, AVATAR);
+
+  const hostBefore = await lobbyInfo(a);
+  check(
+    'host lobby row shows Google avatar + verified tag; public toggle visible & off by default',
+    hostBefore.rows === 6 && hostBefore.googleTags === 1 && hostBefore.avatarImgs === 1 && hostBefore.googleRowName === 'HostNeon' &&
+      hostBefore.googleRowAvatarOk && hostBefore.googleRowIsHost && hostBefore.kickCount === 0 &&
+      hostBefore.publicBlockHidden === false && hostBefore.toggleChecked === 'false' && hostBefore.toggleDisabled === false &&
+      hostBefore.publicState.includes('Riêng tư'),
+    JSON.stringify(hostBefore),
+  );
+
+  // 4. Toggle public → presence publisher connects to MQTT brokers.
+  await a.click('.btn-public-toggle');
+  const presenceOn = await a
+    .waitForFunction(() => window.__evowars?.presenceWanted() === true && window.__evowars?.presenceStatus() === 'online', undefined, { timeout: 30000 })
+    .then(() => true)
+    .catch(() => false);
+  const pubOnInfo = await a.evaluate(() => ({
+    wanted: window.__evowars.presenceWanted(),
+    status: window.__evowars.presenceStatus(),
+    toggleChecked: document.querySelector('.btn-public-toggle')?.getAttribute('aria-checked'),
+    publicState: document.querySelector('.public-state')?.textContent ?? '',
+  }));
+  check(
+    'public toggle starts presence publisher (online) and updates lobby state',
+    presenceOn && pubOnInfo.wanted === true && pubOnInfo.status === 'online' && pubOnInfo.toggleChecked === 'true' && pubOnInfo.publicState.includes('Đang mở'),
+    JSON.stringify(pubOnInfo),
+  );
+  await shot(a, 'online-host-lobby-public');
+
+  // 5. Guest opens #room=CODE invite → banner + prefilled code; then scans the public directory.
+  await b.goto(`${BASE}#room=${code}`, { waitUntil: 'domcontentloaded' });
+  await waitState(b, () => window.__evowars?.screen() === 'menu', 15000, 'B menu (#room invite)');
+  await b.waitForTimeout(450);
+  const invite = await b.evaluate(() => ({
+    bannerVisible: !document.querySelector('.invite-banner')?.classList.contains('hidden'),
+    bannerText: document.querySelector('.invite-banner')?.textContent ?? '',
+    codeValue: document.querySelector('.code-input')?.value ?? '',
+    hash: window.location.hash,
+  }));
+  check(
+    '#room=CODE invite link prefills code + shows invite banner',
+    invite.bannerVisible && invite.codeValue === code && invite.bannerText.includes(code) && invite.hash === `#room=${code}`,
+    JSON.stringify(invite),
+  );
+  await b.fill(NAME_SEL, 'GuestLink');
+  await b.waitForTimeout(200);
+
+  let dirOnline = false;
+  for (let attempt = 0; attempt < 2 && !dirOnline; attempt++) {
+    await b.click('.btn-scan-rooms').catch(() => {});
+    dirOnline = await b
+      .waitForFunction(() => window.__evowars?.directoryStatus() === 'online', undefined, { timeout: 18000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!dirOnline) await b.waitForTimeout(1500);
+  }
+  check('guest scans MQTT room directory (online + ping measured)', dirOnline, JSON.stringify(await b.evaluate(() => ({ status: window.__evowars.directoryStatus(), ping: window.__evowars.directoryPing() })).catch(() => ({}))));
+
+  const cardAppeared = await b
+    .waitForFunction((c) => !!document.querySelector(`.room-card[data-code="${c}"]`), code, { timeout: 14000 })
+    .then(() => true)
+    .catch(() => false);
+  const cardInfo = cardAppeared
+    ? await b.evaluate((c) => {
+        const li = document.querySelector(`.room-card[data-code="${c}"]`);
+        return {
+          host: li?.querySelector('.room-host')?.textContent ?? '',
+          verified: !!li?.querySelector('.room-verified'),
+          avatarOk: li?.querySelector('.room-avatar-img')?.getAttribute('src') === 'https://lh3.googleusercontent.com/a/default-user=s96-c',
+          codeTag: li?.querySelector('.room-code-tag')?.textContent ?? '',
+          meta: Array.from(li?.querySelectorAll('.room-chip') ?? []).map((x) => x.textContent ?? ''),
+          ping: li?.querySelector('.room-ping')?.textContent ?? '',
+          joinLabel: li?.querySelector('.btn-room-join')?.textContent ?? '',
+          joinDisabled: li?.querySelector('.btn-room-join')?.disabled ?? true,
+          rooms: window.__evowars.publicRooms().length,
+        };
+      }, code)
+    : null;
+  check(
+    'public room browser lists the host room with Google name/verified/avatar, mode, count, ping',
+    cardAppeared && cardInfo.host === 'HostNeon' && cardInfo.verified && cardInfo.avatarOk && cardInfo.codeTag === code &&
+      cardInfo.meta.some((m) => m.includes('Tử Chiến')) && cardInfo.meta.some((m) => m.includes('6/8')) &&
+      cardInfo.meta.some((m) => m.includes('1 người')) && /^\d+ ms$/.test(cardInfo.ping) && !cardInfo.joinDisabled && cardInfo.joinLabel === 'Vào phòng',
+    JSON.stringify(cardInfo),
+  );
+  await shot(b, 'online-guest-menu-rooms');
+
+  // 6. Quick-join from the public card (retry anyway to tolerate public PeerJS signaling hiccups).
+  let guestJoined = false;
+  for (let attempt = 0; attempt < 3 && !guestJoined; attempt++) {
+    await b.click(`.room-card[data-code="${code}"] .btn-room-join`).catch(() => {});
+    guestJoined = await b
+      .waitForFunction(() => window.__evowars?.screen() === 'lobby' && window.__evowars?.mode() === 'p2p-client', undefined, { timeout: 16000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!guestJoined) {
+      await b.waitForTimeout(1500);
+      // If the card vanished after a failed attempt, refresh the directory scan.
+      if (!(await b.locator(`.room-card[data-code="${code}"]`).count().catch(() => 0))) {
+        await b.click('.btn-scan-rooms').catch(() => {});
+        await b.waitForFunction((c) => !!document.querySelector(`.room-card[data-code="${c}"]`), code, { timeout: 14000 }).catch(() => {});
+      }
+    }
+  }
+  check('guest quick-joined public room card into lobby', guestJoined);
+  if (!guestJoined) {
+    await ctxA.close();
+    await ctxB.close();
+    return;
+  }
+  await waitState(a, () => document.querySelectorAll('.player-row').length >= 7, 10000, 'A sees guest');
+  await waitState(b, () => document.querySelectorAll('.player-row').length >= 7, 10000, 'B sees 7 roster');
+  await a.waitForTimeout(350);
+  await b.waitForTimeout(350);
+  const hostAfter = await lobbyInfo(a);
+  const guestView = await lobbyInfo(b);
+  const guestClientView = await b.evaluate(() => ({
+    publicBlockHidden: document.querySelector('.setting-public')?.classList.contains('hidden') ?? true,
+    toggleDisabled: document.querySelector('.btn-public-toggle')?.disabled ?? false,
+    toggleChecked: document.querySelector('.btn-public-toggle')?.getAttribute('aria-checked') ?? '',
+    publicState: document.querySelector('.public-state')?.textContent ?? '',
+    code: window.__evowars.roomCode(),
+  }));
+  check(
+    'host lobby lists guest + kicks available only for non-host human; Google row intact',
+    hostAfter.rows === 7 && hostAfter.names.includes('HostNeon') && hostAfter.names.includes('GuestLink') &&
+      hostAfter.googleTags === 1 && hostAfter.avatarImgs === 1 && hostAfter.googleRowAvatarOk && hostAfter.kickCount === 1,
+    JSON.stringify(hostAfter),
+  );
+  check(
+    'guest sees host Google avatar/verified tag, public toggle locked on, no kick buttons, same room code',
+    guestView.rows === 7 && guestView.names.includes('HostNeon') && guestView.names.includes('GuestLink') &&
+      guestView.googleTags === 1 && guestView.avatarImgs === 1 && guestView.googleRowAvatarOk && guestView.googleRowIsHost &&
+      guestView.kickCount === 0 && guestView.publicBlockHidden === false && guestClientView.toggleDisabled === true &&
+      guestClientView.toggleChecked === 'true' && guestClientView.publicState.includes('Đang mở') && guestClientView.code === code,
+    JSON.stringify({ guestView, guestClientView }),
+  );
+  await shot(a, 'online-host-lobby-with-guest');
+  await shot(b, 'online-guest-lobby');
+
+  // 7. Host kicks the guest → guest returns to menu with clear notice; host list back to 6.
+  await a.click('.btn-kick');
+  const kickedBack = await b
+    .waitForFunction(() => window.__evowars?.screen() === 'menu', undefined, { timeout: 10000 })
+    .then(() => true)
+    .catch(() => false);
+  await b.waitForTimeout(500);
+  const kickedInfo = await b.evaluate(() => ({
+    screen: window.__evowars.screen(),
+    status: document.querySelector('.menu-status')?.textContent ?? '',
+    statusClass: document.querySelector('.menu-status')?.className ?? '',
+    rooms: window.__evowars.publicRooms().length,
+    dirStatus: window.__evowars.directoryStatus(),
+  }));
+  await waitState(a, () => document.querySelectorAll('.player-row').length === 6, 8000, 'A roster back to 6').catch(() => {});
+  const hostAfterKick = await lobbyInfo(a);
+  check(
+    'kick removes guest from lobby and returns them to menu with notice',
+    kickedBack && kickedInfo.status === 'Bạn đã bị chủ phòng mời ra khỏi phòng.' && kickedInfo.statusClass.includes('kind-error') &&
+      hostAfterKick.rows === 6 && hostAfterKick.kickCount === 0 && !hostAfterKick.names.includes('GuestLink'),
+    JSON.stringify({ kickedInfo, hostAfterKick }),
+  );
+  await shot(b, 'online-guest-kicked');
+
+  // 8. Host turns public off → presence publisher stops.
+  await a.click('.btn-public-toggle');
+  const presenceOff = await a
+    .waitForFunction(() => window.__evowars?.presenceWanted() === false && window.__evowars?.presenceStatus() === 'stopped', undefined, { timeout: 6000 })
+    .then(() => true)
+    .catch(() => false);
+  const pubOffInfo = await a.evaluate(() => ({
+    wanted: window.__evowars.presenceWanted(),
+    status: window.__evowars.presenceStatus(),
+    toggleChecked: document.querySelector('.btn-public-toggle')?.getAttribute('aria-checked'),
+    publicState: document.querySelector('.public-state')?.textContent ?? '',
+  }));
+  check(
+    'turning public off stops presence publisher and restores private state',
+    presenceOff && pubOffInfo.wanted === false && pubOffInfo.status === 'stopped' && pubOffInfo.toggleChecked === 'false' && pubOffInfo.publicState.includes('Riêng tư'),
+    JSON.stringify(pubOffInfo),
+  );
+
+  const relevant = errors.filter((e) => !/WebSocket connection|ICE|ERR_|Failed to load resource/i.test(e));
+  check('online console clean (excluding browser WS/resource noise)', relevant.length === 0, `all=${errors.length} relevant=${relevant.slice(0, 4).join(' | ')}`);
+  if (errors.length) console.log('Online console log:\n' + errors.slice(0, 15).join('\n'));
+
+  await ctxA.close();
+  await ctxB.close();
+}
+
 // ── Endless Arena 30m (solo + P2P sync + auto-close) ─────────────────────────
 const clockToSec = (t) => {
   const m = /^(\d{2}):(\d{2})$/.exec(t ?? '');
@@ -1431,6 +1825,7 @@ try {
   if (mode === 'all' || mode === 'mobile') await testMobile(browser);
   if (mode === 'all' || mode === 'evolve') await testEvolution(browser);
   if (mode === 'all' || mode === 'p2p') await testP2P(browser);
+  if (mode === 'all' || mode === 'online') await testOnline(browser);
   if (mode === 'all' || mode === 'endless') await testEndless(browser);
 } catch (e) {
   failures++;

@@ -19,6 +19,10 @@ export interface LobbyCallbacks {
   onSettings(settings: RoomSettings): void;
   onReady(ready: boolean): void;
   onToast(message: string, kind: ToastKind): void;
+  /** Chủ phòng bật/tắt hiển thị phòng trong danh bạ phòng công khai. */
+  onPublicToggle(isPublic: boolean): void;
+  /** Chủ phòng mời một người chơi (không phải bot) ra khỏi phòng. */
+  onKick(targetId: string): void;
 }
 
 export interface LobbyView {
@@ -27,12 +31,15 @@ export interface LobbyView {
   mode: SessionMode;
   status: ConnectionStatus;
   inviteUrl: string;
+  isPublic?: boolean;
 }
 
 const ICON_COPY = ['M11 11 H25 V27 H11 Z', 'M7 21 H5 V5 H19 V7'];
 const ICON_LINK = ['M13 19 L19 13', 'M15 11 L18 8 A4 4 0 0 1 24 14 L21 17', 'M17 21 L14 24 A4 4 0 0 1 8 18 L11 15'];
 const ICON_CHECK = ['M7 17 L13 23 L25 9'];
 const ICON_BACK = ['M18 7 L9 16 L18 25', 'M9 16 H27'];
+const ICON_SHIELD = ['M16 4 L27 9 V16 C27 23 22 27 16 29 C10 27 5 23 5 16 V9 Z', 'M11 16 L15 20 L22 12'];
+const ICON_KICK = ['M9 9 L23 23', 'M23 9 L9 23'];
 
 /**
  * Room lobby: room code + invite link, real-time player list (humans + bots),
@@ -78,6 +85,10 @@ export class LobbyScreen {
   private readonly durWrap: HTMLDivElement;
   private readonly durLock: HTMLDivElement;
   private readonly durHint: HTMLParagraphElement;
+  private readonly publicBlock: HTMLDivElement;
+  private readonly publicToggle: HTMLButtonElement;
+  private readonly publicState: HTMLSpanElement;
+  private readonly publicHint: HTMLParagraphElement;
 
   // Actions
   private readonly hostActions: HTMLDivElement;
@@ -259,6 +270,31 @@ export class LobbyScreen {
     this.durHint = el('p', 'setting-hint', 'Hết giờ sẽ vào Sudden Death: vòng an toàn co dần, XP nhận được ×2.');
     durBlock.appendChild(this.durHint);
     settingsPanel.appendChild(durBlock);
+
+    // Public room directory toggle (P2P/server online rooms; hidden for solo)
+    this.publicBlock = el('div', 'setting-block setting-public');
+    const pubRow = el('div', 'setting-row');
+    const pubLabelWrap = el('div', 'public-label-wrap');
+    pubLabelWrap.appendChild(el('div', 'setting-label', 'Phòng công khai'));
+    this.publicState = el('span', 'public-state', 'Riêng tư');
+    pubLabelWrap.appendChild(this.publicState);
+    pubRow.appendChild(pubLabelWrap);
+    this.publicToggle = button('btn-public-toggle', '', () => {
+      if (!this.view?.isHost || !this.lobby) return;
+      this.cb.onPublicToggle(!(this.lobby.isPublic === true));
+    }, { ariaLabel: 'Bật/tắt công khai phòng trong danh bạ' });
+    this.publicToggle.setAttribute('role', 'switch');
+    this.publicToggle.setAttribute('aria-checked', 'false');
+    this.publicToggle.appendChild(el('span', 'public-toggle-track'));
+    this.publicToggle.appendChild(el('span', 'public-toggle-thumb'));
+    pubRow.appendChild(this.publicToggle);
+    this.publicBlock.appendChild(pubRow);
+    this.publicHint = el(
+      'p', 'setting-hint',
+      'Bật để phòng xuất hiện trong danh bạ phòng công khai: người khác thấy tên, avatar Google, chế độ, số người và ping ước tính để vào nhanh.',
+    );
+    this.publicBlock.appendChild(this.publicHint);
+    settingsPanel.appendChild(this.publicBlock);
 
     // Host actions
     this.hostActions = el('div', 'lobby-actions host-actions hidden');
@@ -462,9 +498,10 @@ export class LobbyScreen {
     setText(this.playersCount, `${lobby.players.length} chiến binh · ${humans.length} người`);
     this.playersCount.title = `${humans.length} người chơi, ${bots.length} bot`;
 
-    let sig = `${view.localId}|${lobby.hostId}|${view.isHost}|`;
+    const isPublic = lobby.isPublic === true;
+    let sig = `${view.localId}|${lobby.hostId}|${view.isHost}|${isPublic ? 1 : 0}|`;
     for (const p of ordered) {
-      sig += `${p.id}:${p.name}:${p.color}:${p.aura}:${p.ready ? 1 : 0}:${p.isHost ? 1 : 0}:${p.isBot ? 1 : 0}|`;
+      sig += `${p.id}:${p.name}:${p.color}:${p.aura}:${p.ready ? 1 : 0}:${p.isHost ? 1 : 0}:${p.isBot ? 1 : 0}:${p.avatar ?? ''}:${p.verified ? 1 : 0}:${p.sub ?? ''}|`;
     }
     if (sig !== this.lastPlayersSig) {
       this.lastPlayersSig = sig;
@@ -495,8 +532,13 @@ export class LobbyScreen {
       note = view.mode === 'p2p-host'
         ? 'Chia sẻ mã phòng hoặc link mời để bạn bè vào cùng. Bạn có thể bắt đầu ngay khi sẵn sàng.'
         : 'Mọi người vào phòng bằng mã 5 ký tự hoặc link mời. Bạn có thể bắt đầu ngay khi sẵn sàng.';
+      if (isPublic) {
+        note = 'Phòng đang CÔNG KHAI trong danh bạ: mọi người thấy tên, avatar Google, chế độ và vào nhanh. Tắt "Công khai phòng" bất cứ lúc nào.';
+      }
     } else {
-      note = 'Chủ phòng có thể bắt đầu bất cứ lúc nào. Nhấn Sẵn sàng để báo hiệu bạn đã chuẩn bị xong.';
+      note = isPublic
+        ? 'Phòng công khai · Chủ phòng có thể bắt đầu bất cứ lúc nào. Nhấn Sẵn sàng để báo hiệu bạn đã chuẩn bị xong.'
+        : 'Chủ phòng có thể bắt đầu bất cứ lúc nào. Nhấn Sẵn sàng để báo hiệu bạn đã chuẩn bị xong.';
     }
     setText(this.noteEl, note);
 
@@ -504,6 +546,16 @@ export class LobbyScreen {
     setText(this.settingsTag, view.isHost ? (solo ? 'Bạn thiết lập' : 'Chủ phòng thiết lập') : 'Chủ phòng quyết định');
     const effSettings = this.settingsDraft ?? s;
     this.syncSettingsUi(effSettings);
+
+    // Public directory toggle (online rooms only)
+    show(this.publicBlock, !solo);
+    if (!solo) {
+      this.publicToggle.classList.toggle('is-on', isPublic);
+      this.publicToggle.setAttribute('aria-checked', String(isPublic));
+      this.publicToggle.disabled = !view.isHost || lobby.phase !== 'lobby';
+      this.publicBlock.classList.toggle('is-public', isPublic);
+      setText(this.publicState, isPublic ? 'Đang mở · mọi người thấy phòng' : 'Riêng tư · chỉ vào bằng mã/link');
+    }
 
     show(this.hostActions, view.isHost);
     show(this.guestActions, !view.isHost);
@@ -544,14 +596,37 @@ export class LobbyScreen {
     avatarCanvas.setAttribute('aria-hidden', 'true');
     avatar.appendChild(avatarCanvas);
     drawChibiIcon(avatarCanvas, 0, 44, { accent: p.color, aura: p.aura, facing: 0.24, portrait: true, tint: true });
+    const avatarUrl = !p.isBot ? (p.avatar ?? '') : '';
+    if (avatarUrl) {
+      const img = el('img', 'player-avatar-img') as HTMLImageElement;
+      img.alt = '';
+      img.referrerPolicy = 'no-referrer';
+      img.decoding = 'async';
+      img.src = avatarUrl;
+      avatarCanvas.classList.add('hidden');
+      img.addEventListener('error', () => {
+        img.classList.add('hidden');
+        avatarCanvas.classList.remove('hidden');
+      });
+      avatar.appendChild(img);
+      if (p.verified === true) avatar.classList.add('is-google');
+    }
     li.appendChild(avatar);
 
     const info = el('div', 'player-info');
     const nameRow = el('div', 'player-name-row');
+    nameRow.appendChild(el('span', 'player-color-dot'));
     nameRow.appendChild(el('span', 'player-name', p.name));
     if (isLocal) nameRow.appendChild(el('span', 'tag tag-you', 'BẠN'));
     if (p.id === lobby.hostId) nameRow.appendChild(el('span', 'tag tag-host', 'CHỦ PHÒNG'));
     if (p.isBot) nameRow.appendChild(el('span', 'tag tag-bot', 'BOT'));
+    if (!p.isBot && p.verified === true) {
+      const vb = el('span', 'tag tag-google');
+      vb.title = 'Đã xác thực Google';
+      vb.appendChild(svgIcon(ICON_SHIELD, '0 0 32 32', 3));
+      vb.appendChild(el('span', '', 'Google'));
+      nameRow.appendChild(vb);
+    }
     info.appendChild(nameRow);
     const sub = el('div', 'player-sub');
     if (p.isBot) {
@@ -581,6 +656,16 @@ export class LobbyScreen {
       badge.classList.add('badge-wait');
     }
     li.appendChild(badge);
+
+    // Host can kick other humans (never itself, never bots).
+    if (view.isHost && !p.isBot && !p.isHost && p.id !== view.localId) {
+      const kickBtn = button('btn btn-small btn-kick', '', () => {
+        this.cb.onKick(p.id);
+      }, { ariaLabel: `Mời ${p.name} ra khỏi phòng` });
+      kickBtn.title = `Mời ${p.name} ra khỏi phòng`;
+      kickBtn.appendChild(svgIcon(ICON_KICK, '0 0 32 32', 3.2));
+      li.appendChild(kickBtn);
+    }
     return li;
   }
 

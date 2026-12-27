@@ -802,3 +802,175 @@
   line-height: 1.5;
   color: rgba(180, 186, 224, 0.72);
 }
+
+/* ── Google avatars, verified tag, colour dot & host kick (Ink Arcade) ─────── */
+.player-avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+  pointer-events: none;
+}
+
+.player-avatar.is-google {
+  box-shadow: 0 0 0 2px rgba(10, 8, 22, 0.7), 0 0 14px rgba(124, 255, 107, 0.5), 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.player-color-dot {
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--c, var(--cyan));
+  border: 1.5px solid var(--ink);
+  box-shadow: 0 0 6px var(--c, var(--cyan));
+}
+
+.btn-kick {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9px;
+  border: 2px solid var(--ink);
+  background: linear-gradient(180deg, #f0506a 0%, #b62842 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 0 #360813;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.btn-kick:hover {
+  filter: brightness(1.12);
+}
+
+.btn-kick:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.btn-kick svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ── Public room toggle ────────────────────────────────────────────────────── */
+.public-label-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.public-state {
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--dim);
+}
+
+.setting-public.is-public .public-state {
+  color: var(--toxic);
+}
+
+.btn-public-toggle {
+  position: relative;
+  flex: 0 0 auto;
+  width: 58px;
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  border: 2.5px solid var(--ink);
+  background: #2a2452;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.16s ease, opacity 0.14s ease;
+}
+
+.btn-public-toggle .public-toggle-track {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.btn-public-toggle .public-toggle-thumb {
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 50%;
+  border: 2px solid var(--ink);
+  background: #b8b3d9;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.btn-public-toggle.is-on {
+  background: linear-gradient(180deg, #8dff77 0%, #3fbf46 100%);
+}
+
+.btn-public-toggle.is-on .public-toggle-thumb {
+  transform: translateX(26px);
+  background: #ffffff;
+}
+
+.btn-public-toggle:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+
+.btn-public-toggle:disabled .public-toggle-thumb {
+  filter: saturate(0.6);
+}
+
+@media (max-width: 600px) {
+  .btn-kick {
+    width: 44px;
+    height: 44px;
+  }
+
+  .btn-public-toggle {
+    width: 62px;
+    height: 40px;
+  }
+
+  .btn-public-toggle .public-toggle-thumb {
+    width: 28px;
+    height: 28px;
+    margin-top: -14px;
+  }
+
+  .btn-public-toggle.is-on .public-toggle-thumb {
+    transform: translateX(22px);
+  }
+}
+
+@media (pointer: coarse) {
+  .btn-kick {
+    width: 48px;
+    height: 48px;
+  }
+
+  .btn-public-toggle {
+    width: 66px;
+    height: 48px;
+  }
+
+  .btn-public-toggle .public-toggle-thumb {
+    width: 32px;
+    height: 32px;
+    margin-top: -16px;
+  }
+
+  .btn-public-toggle.is-on .public-toggle-thumb {
+    transform: translateX(22px);
+  }
+}

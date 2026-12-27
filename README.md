@@ -15,7 +15,9 @@ Game web 2D top-down multiplayer (lấy cảm hứng EvoWars.io): bạn điều 
 - **EXP tiêu hao cho Lướt/Tăng tốc**: thanh EXP vàng cam dưới HP (`EXP: x/y`, tối đa `100 + cấp*30`), khởi đầu 40 EXP. **Lướt tốn 25 EXP** (cần ≥ 10 EXP, thiếu thì từ chối + nhấp nháy đỏ "THIẾU EXP"); **giữ Tăng tốc** (+38% tốc chạy) tốn 18 EXP/giây và dừng ngay khi hết EXP. Hạ gục địch +40 EXP, mỗi đòn trúng +10 EXP, ăn buff +15 EXP; đầy EXP tự lên cấp (giữ phần dư, tăng max EXP +30, hồi thêm phần HP chênh + 15% max HP mới); chết reset EXP về 0 (không tụt cấp vì tiêu EXP).
 - **Chuyển động & tư thế tách biệt**: thân nhân vật luôn quay theo hướng chạy (hoặc hướng ngắm khi đứng yên), vũ khí + vệt chém quay theo hướng ngắm/vung kiếm độc lập; có thể vừa chạy vừa chém liên tục không khựng, có gia tốc mượt và đẩy tách nhân vật khi va chạm.
 - **20 vật phẩm/buff**: Ngọc XP, Ngọc Cầu Vồng, Bình Máu, Khiên Neon, Cuồng Nộ, Giày Gió, Lưỡi Kiếm Khổng Lồ, Lưỡi Hái Tử Thần, Băng Phong, Hỏa Ngục, Xích Lôi, Hố Đen Mini, Phân Thân Bóng Tối, Nam Châm Vũ Trụ, Đồng Hồ Cát, Bom Tân Tinh, Lông Phượng Hoàng, Áo Choàng Bóng Đêm, Cổng Dịch Chuyển, Kiếm Vệ Tinh — đồng bộ qua snapshot/event, hiển thị chip buff trên HUD.
-- **Online P2P Host-Authoritative**: tạo phòng nhận mã 5 ký tự, chia sẻ mã hoặc link mời `?room=CODE`; host mô phỏng toàn bộ gameplay 30 Hz, client chỉ gửi input và nhận snapshot 15 Hz.
+- **Online P2P Host-Authoritative**: tạo phòng nhận mã 5 ký tự, chia sẻ mã hoặc link mời `#room=CODE` (vẫn nhận link cũ `?room=CODE`); host mô phỏng toàn bộ gameplay 30 Hz, client chỉ gửi input và nhận snapshot 15 Hz. Lobby hiển thị avatar Google + tên + màu + trạng thái sẵn sàng, chủ phòng bật/tắt **Phòng công khai**, mời người chơi khác ra khỏi phòng (Kick) và bấm bắt đầu.
+- **Danh bạ phòng công khai (Public Room Browser)**: host bật **Phòng công khai** trong lobby → phòng được đăng lên kênh MQTT công khai (EMQX `wss://broker.emqx.io:8084/mqtt`, dự phòng HiveMQ `wss://broker.hivemq.com:8884/mqtt`, topic `evowars/v1/rooms/<env>`). Người khác bấm **Làm mới** để xem danh sách phòng đang mở (tên + avatar + huy hiệu Google của host, chế độ, số người/bot, thời lượng, ping ước tính) và **Vào phòng** chỉ bằng một cú bấm. Chỉ kết nối khi người dùng bấm quét hoặc bật công khai; tắt công khai/rời phòng sẽ gửi tín hiệu gỡ phòng; metadata phòng hiển thị công khai nên đừng bật nếu không muốn người lạ thấy tên/avatar.
+- **Đăng nhập Google (tùy chọn) + hồ sơ chiến binh**: Google Identity Services (`https://accounts.google.com/gsi/client`) với `VITE_GOOGLE_CLIENT_ID` công khai — không cần backend, không chứa `client_secret`. Đăng nhập xong hiện avatar tròn, tên, huy hiệu **Đã xác thực Google**; hồ sơ (tên hiển thị, màu thân/hào quang, skin, cấp cao nhất, tổng kill, số trận) lưu theo `sub` Google trong `localStorage` (`evowars.warriorProfiles.v1`, phiên ở `evowars.google.session.v1`, khôi phục sau reload, có nút **Đăng xuất**); `ProfileAdapter` tách sẵn để sau này cắm cloud sync. Chưa cấu hình Client ID / bị chặn mạng / không muốn đăng nhập → vẫn chơi đầy đủ với tư cách **Khách (Guest)**.
 - **Chuyển động mượt**: dự đoán cục bộ + đối chiếu theo `ack` (replay input chưa được xác nhận), nội suy remote theo tick clock, offset hiệu chỉnh tắt dần không giật lùi, camera follow + look-ahead theo vận tốc.
 - **Bot AI** (DODGE / FLEE / ATTACK / SEEK / FARM) đi qua cùng pipeline input với người chơi; solo mặc định 5 bot.
 - **Vòng đời trận**: `LOBBY → COUNTDOWN → PLAYING → SUDDEN_DEATH → RESULTS → LOBBY`, respawn 3 s (mất 25% XP), thắng sớm khi đủ kill target.
@@ -55,9 +57,24 @@ Windows/PowerShell: nếu `npm` bị chặn bởi execution policy, dùng `npm.c
 
 ### Chơi online thử trên máy
 
-1. `npm run dev` rồi mở `http://localhost:5173` ở tab A → **Tạo phòng** → nhận mã 5 ký tự (hoặc bấm sao chép link mời).
-2. Mở tab B (có thể dùng cửa sổ ẩn danh) → nhập mã hoặc mở link `/?room=CODE` → **Vào phòng**.
-3. Trong lobby: chọn chế độ (**Tử Chiến / Sinh Tồn / Vô Tận 30 Phút** — endless khóa thời lượng 30:00 và dùng map riêng), số bot, độ khó, thời lượng; người chơi bấm **Sẵn sàng**; host bấm **Bắt đầu**. Chế độ Vô Tận: chết sẽ tự hồi sinh sau 2 s (hoặc bấm **Hồi sinh ngay**), giữ nguyên cấp & XP; hết giờ hiện bảng tổng kết 6 s rồi phòng tự đóng và mọi người về menu.
+1. `npm run dev` rồi mở `http://localhost:5173` ở tab A → **Tạo phòng** → nhận mã 5 ký tự (hoặc bấm sao chép mã / **Link mời** dạng `#room=CODE`; link `?room=CODE` cũ vẫn tự điền mã).
+2. Mở tab B (có thể dùng cửa sổ ẩn danh) → nhập mã hoặc mở link `/#room=CODE` → **Vào phòng**. Hoặc ở tab A bật **Phòng công khai** trong lobby, rồi ở tab B bấm **Làm mới** trong mục **Phòng công khai** để thấy phòng và bấm **Vào phòng** nhanh.
+3. Trong lobby: chọn chế độ (**Tử Chiến / Sinh Tồn / Vô Tận 30 Phút** — endless khóa thời lượng 30:00 và dùng map riêng), số bot, độ khó, thời lượng; người chơi bấm **Sẵn sàng**; host bấm **Bắt đầu** (host cũng có thể **Kick** người chơi khác không phải chính mình/bot). Chế độ Vô Tận: chết sẽ tự hồi sinh sau 2 s (hoặc bấm **Hồi sinh ngay**), giữ nguyên cấp & XP; hết giờ hiện bảng tổng kết 6 s rồi phòng tự đóng và mọi người về menu.
+
+### Đăng nhập Google (tùy chọn)
+
+1. Vào **Google Cloud Console** → tạo/chọn project → **APIs & Services → Credentials → Create credentials → OAuth client ID** → application type **Web application**.
+2. Ở **Authorized JavaScript origins** thêm:
+   - `http://localhost:5173` (dev)
+   - `https://<user>.github.io` (GitHub Pages — chỉ origin, không kèm đường dẫn repo)
+   - thêm origin của bản deploy khác nếu có (ví dụ `https://<project>.vercel.app`).
+3. Tạo file `.env.local` (hoặc đặt biến môi trường khi build) chỉ với **client ID công khai**:
+   ```bash
+   VITE_GOOGLE_CLIENT_ID=1234567890-xxxxxxxxxxxxxxxx.apps.googleusercontent.com
+   ```
+   Không bao giờ đưa `client_secret` vào frontend. Khởi động lại `npm run dev` (hoặc `npm run build` lại) để nhận biến mới.
+4. Khi chưa có `VITE_GOOGLE_CLIENT_ID` (hoặc script Google bị chặn / người dùng không muốn đăng nhập), thẻ tài khoản hiện nút **Chơi với tư cách Khách (Guest)**; mọi tính năng chơi, lobby và phòng công khai vẫn hoạt động đầy đủ. Bản deploy công khai hiện tại chạy chế độ Khách cho tới khi cấu hình Client ID lúc build.
+5. Lưu ý bảo mật: đây là app tĩnh P2P không có backend, nên JWT credential của Google chỉ được **giải mã và kiểm tra claim phía client** (issuer, audience nếu có cấu hình, hạn, `sub`, `email_verified`) để hiển thị hồ sơ/huy hiệu — không phải ranh giới xác thực phía server. Nếu sau này cần đồng bộ hồ sơ lên cloud hoặc tin tưởng tuyệt đối, phải xác minh token ở server; `ProfileAdapter` (`src/auth/ProfileAdapter.ts`) đã tách sẵn interface để thay `LocalProfileAdapter` bằng adapter cloud.
 
 ### Chơi trên điện thoại cùng Wi-Fi (LAN)
 
@@ -77,8 +94,9 @@ node tests/smoke.mjs solo     # 12/12 PASS — lobby, vào trận, di chuyển, 
 node tests/smoke.mjs mobile   # 25/25 PASS — 390×844 + 844×390, giảm bot về 0 trong lobby, EXP khởi đầu 40/100 trên HUD, tự xoay ngang, joystick đa điểm, nút chém/lướt (tap = lướt tốn 25 EXP, giữ = tăng tốc), HUD không chồng lấn
 node tests/smoke.mjs evolve   # 19/19 PASS — menu đủ 30 dạng chibi (Neon Sprite → Neon Sovereign), solo sạch bot/pickup, scale/HP/range/arc/camera zoom tăng dần cấp 1→5, nhảy cấp 5→8 gộp 1 event evolve (merged 3) + banner/toast Crimson Ronin, cấp 30 scale 2.72/HP 2980/zoom rộng nhất/slash dài nhất, HUD đúng tên dạng + cấp + XP/EXP
 node tests/smoke.mjs p2p      # 15/15 PASS — 2 context PeerJS thật: tạo phòng, link mời, lobby, đồng bộ input/snapshot, host tiến hóa → guest thấy Crimson Ronin (tier 8, scale 1.40, HP 298) + `weaponAngle` vung đúng, host rời phòng
+node tests/smoke.mjs online   # 19/19 PASS — Khách fallback không tải GIS khi thiếu Client ID; credential Google giả → thẻ tài khoản xác thực, lưu session + bucket hồ sơ theo `sub`, đổi tên, reload khôi phục, đăng xuất/đăng nhập lại; lobby có avatar + tag Google; bật công khai → presence MQTT online; link `#room=CODE` tự điền mã + banner; quét danh bạ thấy phòng (tên/verified/avatar/chế độ/số người/ping) → vào nhanh; guest thấy toggle công khai bị khóa; host Kick → guest về menu kèm thông báo; tắt công khai dừng presence
 node tests/smoke.mjs endless  # 23/23 PASS — solo + P2P 2 context: lobby 3 chế độ, khóa 30:00 + luật, map endless riêng, đồng hồ 30:00 đồng bộ, chết → overlay + hồi sinh (tự động 2 s / nút Hồi sinh ngay) giữ cấp & XP + bất tử 1.5 s, ≤ 60 s đỏ nhấp nháy, hết giờ tổng kết (hạng, Kill, Cấp, Hồi sinh, Thời gian, Điểm) rồi tự đóng phòng về menu kèm thông báo
-node tests/smoke.mjs all      # chạy lần lượt solo + mobile + evolve + p2p + endless
+node tests/smoke.mjs all      # chạy lần lượt solo + mobile + evolve + p2p + online + endless
 ```
 
 (Dev server cần chạy trước ở `http://localhost:5173`. Kết quả đo bằng Playwright headless Chromium — môi trường headless dùng SwiftShader nên FPS chỉ mang tính tham khảo (≈9–20 FPS, không phải FPS GPU thật); smoke mobile giảm lobby về 0 bot để đo điều khiển không bị bot ngắt, solo tự thêm tối thiểu 1 đối thủ nên trận vẫn có 2 người chơi. Smoke `evolve`/`endless` dùng các debug hook local host-only `clearBots()`/`clearPickups()`/`grantXp()`/`eventsSince()`/`kill()`/`setTimeLeft()` (không có trong protocol) để arena tất định và bắt đủ event `slash`/`evolve`, thử hết giờ 30 phút mà không phải chờ thật.)
@@ -117,14 +135,15 @@ src/
 ├── main.ts        # composition root: khởi tạo game, nối UI/session/renderer/audio
 ├── core/          # logic thuần: simulation, RoomAuthority, Bot, prediction, Camera, collision, GameLoop
 ├── render/        # Canvas 2D procedural: chibiShared/chibiHead/chibiBody, drawPlayer, drawWeapon, itemIcons, VfxSystem, Arena, MatchRenderer, MenuBackdrop, chibiIcon
-├── network/       # NetworkAdapter, RoomSession, protocol, PeerJS/Socket.io adapters, roomCode, ice
+├── network/       # NetworkAdapter, RoomSession, protocol, PeerJS/Socket.io adapters, roomCode, ice, roomDirectory (MQTT danh bạ phòng công khai)
+├── auth/          # googleAuth (Google Identity Services + phiên localStorage), ProfileAdapter (hồ sơ chiến binh theo `sub`/guest, sẵn sàng cloud sync)
 ├── ui/            # MenuScreen, LobbyScreen, Hud, TouchControls, InputController, Overlays, settings
 ├── audio/         # AudioEngine (Web Audio synth SFX + BGM)
 ├── shared/        # evolution.ts (30 dạng chibi + hệ số scale/tầm/camera), balance.ts (ENDLESS, COMBAT, EXP_CONFIG), items.ts (20 vật phẩm), types, constants (GAME_MODES, formatTime), protocol, rng
 ├── styles/        # CSS Ink Arcade theo lớp: base, menu, lobby, hud, overlays, touch, responsive
 server/            # (tùy chọn) Node + Socket.io authoritative server
 public/            # favicon.svg, manifest.webmanifest, sw.js (PWA)
-tests/             # smoke.mjs (Playwright: solo | mobile | evolve | p2p | endless | all)
+tests/             # smoke.mjs (Playwright: solo | mobile | evolve | p2p | online | endless | all)
 .github/           # workflow mẫu deploy GitHub Pages (chưa push — xem mục Deploy)
 docs/              # ghi chú cấu hình OpenCode
 ```

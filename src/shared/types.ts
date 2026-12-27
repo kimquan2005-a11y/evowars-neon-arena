@@ -53,6 +53,16 @@ export interface PlayerProfile {
   color: string;
   /** Halo / ground-circle color (validated against the palette). */
   aura: string;
+  /** Google account subject (`sub`) — only kept when `verified` is true. */
+  sub?: string;
+  /** Verified Google email (display/diagnostics only). */
+  email?: string;
+  /** Verified Google avatar URL (https only, Google user content hosts). */
+  avatar?: string;
+  /** True only for a Google Sign-In identity confirmed by the auth module. */
+  verified?: boolean;
+  /** Skin preset id (reserved for synced warrior profiles). */
+  skin?: string;
 }
 
 export interface RoomSettings {
@@ -76,6 +86,8 @@ export interface LobbyState {
   phase: RoomPhase;
   settings: RoomSettings;
   players: LobbyPlayer[];
+  /** Host toggle: room is listed in the public room browser (additive, default false). */
+  isPublic?: boolean;
 }
 
 /** The ONLY thing a client is allowed to send to influence the simulation. */

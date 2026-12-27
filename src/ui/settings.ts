@@ -88,11 +88,16 @@ export function saveSettings(s: PersistedSettings): void {
   }
 }
 
-/** Read `?room=CODE` from the invite link, if valid. */
+/** Read `#room=CODE` (preferred invite link) or legacy `?room=CODE`, if valid. */
 export function getInviteCodeFromUrl(): string {
   try {
-    const code = sanitizeRoomCode(new URLSearchParams(window.location.search).get('room'));
-    return isValidRoomCode(code) ? code : '';
+    const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : window.location.hash;
+    if (hash) {
+      const fromHash = sanitizeRoomCode(new URLSearchParams(hash).get('room'));
+      if (isValidRoomCode(fromHash)) return fromHash;
+    }
+    const fromQuery = sanitizeRoomCode(new URLSearchParams(window.location.search).get('room'));
+    return isValidRoomCode(fromQuery) ? fromQuery : '';
   } catch {
     return '';
   }
