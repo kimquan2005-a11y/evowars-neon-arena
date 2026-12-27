@@ -1,6 +1,6 @@
 /* Neon Arena service worker — cache-first cho GET cùng origin, network fallback.
    Điều hướng (index.html) dùng network-first để bản deploy mới không bị kẹt cache. */
-const CACHE_NAME = 'neon-arena-v2';
+const CACHE_NAME = 'neon-arena-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
