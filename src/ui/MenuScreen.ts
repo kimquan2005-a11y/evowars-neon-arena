@@ -11,10 +11,15 @@ import { button, el, setText, show, svgIcon, toggleFullscreen } from './dom';
 
 export type RoomScanStatus = 'idle' | 'connecting' | 'online' | 'unavailable' | 'stopped';
 
-/** Account summary rendered in the menu (Google identity or Guest fallback). */
+export type AuthProvider = 'google' | 'local' | 'guest';
+
+/** Account summary rendered in the menu (Google identity, device account or Guest). */
 export interface MenuAuthView {
   configured: boolean;
   signedIn: boolean;
+  provider: AuthProvider;
+  /** Device-local login name (set when provider === 'local'). */
+  username: string;
   userName: string;
   email: string;
   avatar: string;
@@ -53,9 +58,9 @@ export interface MenuCallbacks {
   onGoogleMount(host: HTMLElement): Promise<boolean>;
   /** Nút Google dự phòng (khi GIS không render được): mở luồng đăng nhập. */
   onGoogleSignIn(): void;
-  /** Người chơi chọn tiếp tục với tư cách Khách (Guest). */
-  onGuestMode(): void;
-  /** Đăng xuất Google, quay về hồ sơ Khách. */
+  /** Đăng nhập / tạo tài khoản trên thiết bị; trả về thông báo lỗi hoặc null nếu thành công. */
+  onLocalAuth(mode: 'login' | 'register', username: string, password: string): Promise<string | null>;
+  /** Đăng xuất tài khoản (Google hoặc tài khoản thiết bị), quay về hồ sơ Khách. */
   onSignOut(): void;
 }
 
@@ -232,12 +237,24 @@ export class MenuScreen {
   private readonly googleHost: HTMLDivElement;
   private readonly googleFallbackBtn: HTMLButtonElement;
   private readonly googleNote: HTMLDivElement;
-  private readonly guestBtn: HTMLButtonElement;
+  private readonly localForm: HTMLFormElement;
+  private readonly localUserInput: HTMLInputElement;
+  private readonly localPassInput: HTMLInputElement;
+  private readonly localLoginBtn: HTMLButtonElement;
+  private readonly localRegisterBtn: HTMLButtonElement;
+  private readonly localMsg: HTMLDivElement;
+  private readonly authTabs: HTMLDivElement;
+  private readonly localTabBtn: HTMLButtonElement;
+  private readonly googleTabBtn: HTMLButtonElement;
+  private readonly localPanel: HTMLDivElement;
+  private readonly googlePanel: HTMLDivElement;
   private readonly signOutBtn: HTMLButtonElement;
   private readonly accountAvatarImg: HTMLImageElement;
   private readonly accountAvatarFallback: HTMLSpanElement;
   private accountAvatarUrl = '';
   private authView: MenuAuthView | null = null;
+  private authTab: 'local' | 'google' = 'local';
+  private localBusy = false;
   private googleMounted = false;
   private googleMountTried = false;
   private googleMountSeq = 0;
@@ -339,7 +356,85 @@ export class MenuScreen {
     this.accountStats = el('div', 'account-stats', 'Cấp cao nhất 1/30 · 0 kill · 0 trận');
     this.accountCard.appendChild(this.accountStats);
 
-    // Google area: official GIS button (when configured) + custom fallback.
+    // ── Auth tabs: device account (default) | Google Sign-In ────────────────
+    this.authTabs = el('div', 'account-tabs');
+    this.authTabs.setAttribute('role', 'tablist');
+    this.authTabs.setAttribute('aria-label', 'Cách đăng nhập');
+    this.localTabBtn = button('account-tab', 'Tài khoản', () => {
+      this.selectAuthTab('local');
+    }, { ariaLabel: 'Đăng nhập bằng tài khoản trên thiết bị', title: 'Tài khoản thiết bị — tạo tài khoản để lưu hồ sơ riêng trên máy này' });
+    this.localTabBtn.id = 'account-tab-local';
+    this.localTabBtn.setAttribute('role', 'tab');
+    this.localTabBtn.setAttribute('aria-controls', 'account-panel-local');
+    this.googleTabBtn = button('account-tab', 'Google', () => {
+      this.selectAuthTab('google');
+    }, { ariaLabel: 'Đăng nhập bằng Google' });
+    this.googleTabBtn.id = 'account-tab-google';
+    this.googleTabBtn.setAttribute('role', 'tab');
+    this.googleTabBtn.setAttribute('aria-controls', 'account-panel-google');
+    this.authTabs.appendChild(this.localTabBtn);
+    this.authTabs.appendChild(this.googleTabBtn);
+    this.authTabs.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight' && e.key !== 'Home' && e.key !== 'End') return;
+      e.preventDefault();
+      const next: 'local' | 'google' = e.key === 'ArrowRight' || e.key === 'End' ? 'google' : 'local';
+      this.selectAuthTab(next);
+      (next === 'google' ? this.googleTabBtn : this.localTabBtn).focus();
+    });
+    this.accountCard.appendChild(this.authTabs);
+
+    // Panel 1: device-local account (username + password, stored on this browser only).
+    this.localPanel = el('div', 'account-tab-panel');
+    this.localPanel.id = 'account-panel-local';
+    this.localPanel.setAttribute('role', 'tabpanel');
+    this.localPanel.setAttribute('aria-labelledby', 'account-tab-local');
+    this.localForm = el('form', 'account-local');
+    this.localForm.noValidate = true;
+    const localRow = el('div', 'account-local-row');
+    this.localUserInput = el('input', 'input account-local-input') as HTMLInputElement;
+    this.localUserInput.type = 'text';
+    this.localUserInput.placeholder = 'Tên đăng nhập';
+    this.localUserInput.maxLength = 16;
+    this.localUserInput.autocomplete = 'username';
+    this.localUserInput.setAttribute('autocapitalize', 'none');
+    this.localUserInput.setAttribute('autocorrect', 'off');
+    this.localUserInput.spellcheck = false;
+    this.localUserInput.setAttribute('aria-label', 'Tên đăng nhập');
+    this.localPassInput = el('input', 'input account-local-input') as HTMLInputElement;
+    this.localPassInput.type = 'password';
+    this.localPassInput.placeholder = 'Mật khẩu';
+    this.localPassInput.maxLength = 64;
+    this.localPassInput.autocomplete = 'current-password';
+    this.localPassInput.setAttribute('aria-label', 'Mật khẩu');
+    localRow.appendChild(this.localUserInput);
+    localRow.appendChild(this.localPassInput);
+    this.localForm.appendChild(localRow);
+
+    const localActions = el('div', 'account-local-actions');
+    this.localLoginBtn = button('btn btn-local-login', 'Đăng nhập', () => {}, { type: 'submit', ariaLabel: 'Đăng nhập tài khoản trên thiết bị' });
+    this.localRegisterBtn = button('btn btn-local-register', 'Tạo tài khoản', () => {
+      void this.submitLocalAuth('register');
+    }, { ariaLabel: 'Tạo tài khoản mới trên thiết bị' });
+    localActions.appendChild(this.localLoginBtn);
+    localActions.appendChild(this.localRegisterBtn);
+    this.localForm.appendChild(localActions);
+
+    this.localMsg = el('div', 'account-local-msg');
+    this.localMsg.setAttribute('role', 'status');
+    this.localMsg.setAttribute('aria-live', 'polite');
+    this.localForm.appendChild(this.localMsg);
+    this.localForm.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      void this.submitLocalAuth('login');
+    });
+    this.localPanel.appendChild(this.localForm);
+    this.accountCard.appendChild(this.localPanel);
+
+    // Panel 2: Google area (official GIS button when configured + custom fallback).
+    this.googlePanel = el('div', 'account-tab-panel');
+    this.googlePanel.id = 'account-panel-google';
+    this.googlePanel.setAttribute('role', 'tabpanel');
+    this.googlePanel.setAttribute('aria-labelledby', 'account-tab-google');
     this.googleArea = el('div', 'account-google');
     this.googleHost = el('div', 'google-btn-host');
     this.googleHost.setAttribute('aria-label', 'Đăng nhập bằng Google');
@@ -352,19 +447,14 @@ export class MenuScreen {
     this.googleArea.appendChild(this.googleFallbackBtn);
     this.googleNote = el('div', 'account-google-note', '');
     this.googleArea.appendChild(this.googleNote);
-    this.accountCard.appendChild(this.googleArea);
+    this.googlePanel.appendChild(this.googleArea);
+    this.accountCard.appendChild(this.googlePanel);
 
     const accActions = el('div', 'account-actions');
-    this.guestBtn = button('btn btn-guest', '', () => {
-      this.cb.onGuestMode();
-    }, { ariaLabel: 'Chơi với tư cách Khách (Guest)' });
-    this.guestBtn.appendChild(svgIcon(ICON_USER, '0 0 32 32', 2.6));
-    this.guestBtn.appendChild(el('span', '', 'Chơi với tư cách Khách (Guest)'));
     this.signOutBtn = button('btn btn-signout', '', () => {
       this.cb.onSignOut();
-    }, { ariaLabel: 'Đăng xuất tài khoản Google' });
+    }, { ariaLabel: 'Đăng xuất tài khoản' });
     this.signOutBtn.appendChild(el('span', '', 'Đăng xuất'));
-    accActions.appendChild(this.guestBtn);
     accActions.appendChild(this.signOutBtn);
     this.accountCard.appendChild(accActions);
 
@@ -869,7 +959,84 @@ export class MenuScreen {
     }
   }
 
-  // ── Google identity / account card ─────────────────────────────────────────
+  // ── Accounts / auth tabs (device account · Google) ──────────────────────────
+  private selectAuthTab(tab: 'local' | 'google'): void {
+    if (this.authTab === tab) {
+      this.syncGoogleMount();
+      return;
+    }
+    this.authTab = tab;
+    this.refreshAuthTab();
+  }
+
+  private refreshAuthTab(): void {
+    const showChooser = !this.authView || !this.authView.signedIn;
+    show(this.authTabs, showChooser);
+    show(this.localPanel, showChooser && this.authTab === 'local');
+    show(this.googlePanel, showChooser && this.authTab === 'google');
+    for (const [tab, btn] of [['local', this.localTabBtn], ['google', this.googleTabBtn]] as const) {
+      const active = tab === this.authTab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+      btn.tabIndex = active ? 0 : -1;
+    }
+    this.syncGoogleMount();
+  }
+
+  /** Mount the official Google button lazily, only while the Google tab is visible. */
+  private syncGoogleMount(): void {
+    const view = this.authView;
+    if (!view || view.signedIn || !view.configured) return;
+    if (this.authTab !== 'google') return;
+    if (this.googleMounted || this.googleMountTried) return;
+    this.googleMountTried = true;
+    void this.mountGoogleButton();
+  }
+
+  private async submitLocalAuth(mode: 'login' | 'register'): Promise<void> {
+    if (this.localBusy) return;
+    const username = this.localUserInput.value.trim();
+    const password = this.localPassInput.value;
+    if (!username) {
+      this.setLocalMsg('Nhập tên đăng nhập trước.', 'error');
+      this.localUserInput.focus();
+      return;
+    }
+    if (!password) {
+      this.setLocalMsg('Nhập mật khẩu trước.', 'error');
+      this.localPassInput.focus();
+      return;
+    }
+    this.localBusy = true;
+    this.localLoginBtn.disabled = true;
+    this.localRegisterBtn.disabled = true;
+    this.localUserInput.disabled = true;
+    this.localPassInput.disabled = true;
+    this.setLocalMsg(mode === 'register' ? 'Đang tạo tài khoản...' : 'Đang đăng nhập...', 'info');
+    try {
+      const error = await this.cb.onLocalAuth(mode, username, password);
+      if (error) {
+        this.setLocalMsg(error, 'error');
+      } else {
+        this.setLocalMsg('', 'info');
+        this.localPassInput.value = '';
+      }
+    } catch (e) {
+      this.setLocalMsg(e instanceof Error && e.message ? e.message : 'Không thể đăng nhập lúc này. Thử lại nhé.', 'error');
+    } finally {
+      this.localBusy = false;
+      this.localLoginBtn.disabled = false;
+      this.localRegisterBtn.disabled = false;
+      this.localUserInput.disabled = false;
+      this.localPassInput.disabled = false;
+    }
+  }
+
+  private setLocalMsg(text: string, kind: 'info' | 'error'): void {
+    this.localMsg.className = `account-local-msg kind-${kind}`;
+    setText(this.localMsg, text);
+  }
+
   private async mountGoogleButton(): Promise<void> {
     const seq = ++this.googleMountSeq;
     let ok = false;
@@ -954,15 +1121,18 @@ export class MenuScreen {
   }
 
   // ── Public API ──────────────────────────────────────────────────────────────
-  /** Cập nhật thẻ tài khoản (Google đã xác thực hoặc Khách) + thống kê hồ sơ. */
+  /** Cập nhật thẻ tài khoản (Google / tài khoản thiết bị / Khách) + thống kê hồ sơ. */
   setAuth(view: MenuAuthView): void {
     const prev = this.authView;
     this.authView = view;
     const signedIn = view.signedIn;
+    const isGoogle = signedIn && view.provider === 'google';
+    const isLocal = signedIn && view.provider === 'local';
     this.accountCard.classList.toggle('is-signed-in', signedIn);
     this.accountCard.classList.toggle('is-guest', !signedIn);
+    this.accountCard.dataset.provider = view.provider;
 
-    const url = signedIn ? view.avatar : '';
+    const url = isGoogle ? view.avatar : '';
     if (url) {
       if (url !== this.accountAvatarUrl) {
         this.accountAvatarUrl = url;
@@ -980,15 +1150,25 @@ export class MenuScreen {
     }
 
     setText(this.accountName, signedIn ? view.userName : 'Khách (Guest)');
-    this.accountName.title = signedIn ? (view.email || view.userName) : 'Chơi tự do, không cần tài khoản';
+    this.accountName.title = isGoogle
+      ? (view.email || view.userName)
+      : isLocal
+        ? `@${view.username} · lưu trên thiết bị này`
+        : 'Chơi tự do, không cần tài khoản';
 
     this.accountBadge.replaceChildren();
-    this.accountBadge.classList.toggle('is-verified', signedIn && view.verified);
-    if (signedIn && view.verified) {
+    this.accountBadge.classList.toggle('is-verified', isGoogle && view.verified);
+    this.accountBadge.classList.toggle('is-local', isLocal);
+    if (isGoogle && view.verified) {
       this.accountBadge.appendChild(svgIcon(ICON_VERIFIED, '0 0 32 32', 2.8));
       this.accountBadge.appendChild(el('span', '', 'Đã xác thực Google'));
+    } else if (isGoogle) {
+      this.accountBadge.appendChild(el('span', '', 'Tài khoản Google'));
+    } else if (isLocal) {
+      this.accountBadge.appendChild(svgIcon(ICON_USER, '0 0 32 32', 2.8));
+      this.accountBadge.appendChild(el('span', '', 'Tài khoản thiết bị'));
     } else {
-      this.accountBadge.appendChild(el('span', '', signedIn ? 'Tài khoản Google' : 'Chơi với tư cách Khách'));
+      this.accountBadge.appendChild(el('span', '', 'Chơi với tư cách Khách'));
     }
 
     const st = view.stats;
@@ -997,26 +1177,25 @@ export class MenuScreen {
 
     show(this.googleArea, !signedIn);
     show(this.signOutBtn, signedIn);
-    show(this.guestBtn, !signedIn);
-
     if (!signedIn) {
+      if (!prev || prev.signedIn) {
+        // Quay lại màn hình đăng nhập: xoá thông báo lỗi cũ của tài khoản thiết bị.
+        this.setLocalMsg('', 'info');
+      }
       if (view.configured) {
-        if (!prev || !prev.configured) {
+        if (!prev || !prev.configured || prev.signedIn) {
           setText(this.googleNote, 'Đăng nhập Google để lưu hồ sơ chiến binh theo tài khoản.');
-        }
-        if (!this.googleMounted && !this.googleMountTried) {
-          this.googleMountTried = true;
-          void this.mountGoogleButton();
         }
       } else {
         this.googleMountTried = false;
         show(this.googleHost, false);
         show(this.googleFallbackBtn, true);
-        setText(this.googleNote, 'Chưa cấu hình VITE_GOOGLE_CLIENT_ID — bạn vẫn chơi đầy đủ với tư cách Khách (Guest).');
+        setText(this.googleNote, 'Chưa cấu hình VITE_GOOGLE_CLIENT_ID trên bản này. Dùng tài khoản thiết bị ở tab "Tài khoản", hoặc chơi ngay với tư cách Khách.');
       }
     } else {
       setText(this.googleNote, '');
     }
+    this.refreshAuthTab();
   }
 
   /** Cập nhật danh sách phòng công khai (chỉ hiển thị dữ liệu từ RoomDirectory). */

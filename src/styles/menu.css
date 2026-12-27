@@ -1256,6 +1256,159 @@
   text-overflow: ellipsis;
 }
 
+.account-badge.is-local {
+  color: var(--cyan);
+}
+
+/* Auth chooser tabs: Tài khoản (device-local) | Google */
+.account-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  border: 2px solid var(--ink);
+  background: rgba(7, 5, 18, 0.62);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.45);
+}
+
+.account-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #c9d2f5;
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.account-tab:hover {
+  color: #ffffff;
+}
+
+.account-tab.is-active {
+  background: linear-gradient(180deg, #3a2f78 0%, #2a2260 100%);
+  color: #ffffff;
+  box-shadow: inset 0 0 0 1.5px rgba(62, 242, 255, 0.45), 0 2px 0 rgba(5, 4, 13, 0.6);
+}
+
+.account-tab:focus-visible,
+.btn-local-login:focus-visible,
+.btn-local-register:focus-visible {
+  outline: 3px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.account-tab-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.account-local {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+
+.account-local-row {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.account-local-input {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+
+.account-local-input:disabled {
+  opacity: 0.6;
+}
+
+.account-local-actions {
+  display: flex;
+  gap: 6px;
+  min-width: 0;
+}
+
+.btn-local-login,
+.btn-local-register {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 34px;
+  padding: 5px 6px;
+  border-radius: 9px;
+  border: 2px solid var(--ink);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 900;
+  line-height: 1.15;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, filter 0.12s ease;
+}
+
+.btn-local-login {
+  background: linear-gradient(180deg, #ffc83d 0%, #e09a12 100%);
+  color: #241300;
+  box-shadow: 0 3px 0 #4a2c00;
+}
+
+.btn-local-register {
+  background: linear-gradient(180deg, #3d8fe6 0%, #2a5fb5 100%);
+  color: #ffffff;
+  box-shadow: 0 3px 0 #0b1c3d;
+}
+
+.btn-local-login:hover:not(:disabled),
+.btn-local-register:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.btn-local-login:active:not(:disabled),
+.btn-local-register:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.btn-local-login:disabled,
+.btn-local-register:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.account-local-msg {
+  font-size: 9.5px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--dim);
+}
+
+.account-local-msg.kind-error {
+  color: #ff8fa3;
+}
+
+.account-local-msg:empty {
+  display: none;
+}
+
 .account-google {
   display: flex;
   flex-direction: column;
@@ -1309,7 +1462,6 @@
 }
 
 .btn-google-fallback:focus-visible,
-.btn-guest:focus-visible,
 .btn-signout:focus-visible,
 .btn-scan-rooms:focus-visible,
 .btn-room-join:focus-visible,
@@ -1343,7 +1495,6 @@
   gap: 6px;
 }
 
-.btn-guest,
 .btn-signout {
   display: inline-flex;
   align-items: center;
@@ -1363,22 +1514,6 @@
   transition: transform 0.1s ease, filter 0.12s ease;
 }
 
-.btn-guest {
-  background: linear-gradient(180deg, #2f7fd6 0%, #224f9c 100%);
-  color: #ffffff;
-  box-shadow: 0 3px 0 #0b1430;
-}
-
-.btn-guest:hover {
-  filter: brightness(1.1);
-}
-
-.btn-guest svg {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 auto;
-}
-
 .btn-signout {
   background: linear-gradient(180deg, #f0506a 0%, #c22c48 100%);
   color: #ffffff;
@@ -1389,7 +1524,6 @@
   filter: brightness(1.1);
 }
 
-.btn-guest:active,
 .btn-signout:active {
   transform: translateY(2px);
   box-shadow: none;
@@ -1698,11 +1832,24 @@
   }
 
   .btn-google-fallback,
-  .btn-guest,
   .btn-signout,
   .btn-scan-rooms,
   .btn-room-join {
     min-height: 48px;
+  }
+
+  .account-tab,
+  .account-local-input,
+  .btn-local-login,
+  .btn-local-register {
+    min-height: 44px;
+  }
+
+  .account-tab,
+  .account-local-input,
+  .btn-local-login,
+  .btn-local-register {
+    font-size: 12.5px;
   }
 }
 

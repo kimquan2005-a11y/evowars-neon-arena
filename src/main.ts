@@ -8,7 +8,7 @@ import { applyVisualStyle } from './render/palette';
 import { AudioEngine } from './audio/AudioEngine';
 import { TouchControls } from './ui/TouchControls';
 import { InputController } from './ui/InputController';
-import { MenuScreen, type MenuAuthView, type MenuCallbacks, type MenuRoomView } from './ui/MenuScreen';
+import { MenuScreen, type AuthProvider, type MenuAuthView, type MenuCallbacks, type MenuRoomView } from './ui/MenuScreen';
 import { LobbyScreen, type LobbyCallbacks, type LobbyView } from './ui/LobbyScreen';
 import { Hud } from './ui/Hud';
 import {
@@ -28,6 +28,10 @@ import {
   applyRecordToProfile, type ProfileAdapter, type WarriorRecord, type WarriorStats,
 } from './auth/ProfileAdapter';
 import { GoogleAuthController, loadGoogleSession, type GoogleIdentity } from './auth/googleAuth';
+import {
+  loadLocalSession, loginLocalAccount, logoutLocalAccount, localOwnerKey, registerLocalAccount,
+  type LocalAccountPublic,
+} from './auth/localAccounts';
 import {
   RoomDirectory, RoomPresencePublisher, type DirectoryState, type PresenceDetails, type RoomDirectoryEntry,
 } from './network/roomDirectory';
@@ -160,13 +164,26 @@ let prevCountdownNum = -1;
 let resultsShown = false;
 let hostLeftMode: SessionMode = 'p2p-client';
 
-// ── Google identity + synced warrior profile ──────────────────────────────────
+// ── Google / device-local identity + synced warrior profile ──────────────────
 const profileAdapter: ProfileAdapter = createProfileAdapter();
 let googleUser: GoogleIdentity | null = loadGoogleSession()?.user ?? null;
-let activeOwnerKey = ownerKeyForSub(googleUser?.sub);
+let localUser: LocalAccountPublic | null = googleUser ? null : loadLocalSession();
+let activeOwnerKey = googleUser
+  ? ownerKeyForSub(googleUser.sub)
+  : localUser
+    ? localOwnerKey(localUser.username)
+    : GUEST_OWNER_KEY;
 let warriorStats: WarriorStats = createDefaultStats();
-/** Guest profile (name/color/aura) kept in memory while signed in with Google. */
-let guestBaseProfile: PlayerProfile = googleUser ? sanitizeProfile(DEFAULT_PROFILE, 0) : sanitizeProfile(settings.profile, 0);
+/** Guest profile (name/color/aura) kept in memory while signed in with an account. */
+let guestBaseProfile: PlayerProfile = googleUser || localUser
+  ? sanitizeProfile(DEFAULT_PROFILE, 0)
+  : sanitizeProfile(settings.profile, 0);
+
+function activeProvider(): AuthProvider {
+  if (googleUser) return 'google';
+  if (localUser) return 'local';
+  return 'guest';
+}
 
 const auth = new GoogleAuthController({
   onCredential: (credential) => {
@@ -206,10 +223,14 @@ async function persistWarriorRecord(): Promise<void> {
 
 function pushAuthUi(): void {
   const clean = sanitizeProfile(settings.profile, 0);
+  const provider = activeProvider();
+  const signedIn = provider !== 'guest';
   const view: MenuAuthView = {
     configured: auth.configured,
-    signedIn: googleUser !== null,
-    userName: googleUser ? clean.name : 'Chơi với tư cách Khách (Guest)',
+    signedIn,
+    provider,
+    username: localUser?.username ?? '',
+    userName: signedIn ? clean.name : 'Chơi với tư cách Khách (Guest)',
     email: googleUser?.email ?? '',
     avatar: googleUser ? sanitizeAvatarUrl(googleUser.picture) : '',
     verified: googleUser !== null && clean.verified === true,
@@ -218,24 +239,37 @@ function pushAuthUi(): void {
   menu.setAuth(view);
 }
 
-/** Đổi chủ thể hồ sơ (Google `sub` ↔ Khách): lưu bucket cũ, nạp bucket mới. */
-async function switchOwner(nextUser: GoogleIdentity | null): Promise<void> {
+/** Đổi chủ thể hồ sơ (Google `sub` / tài khoản thiết bị / Khách): lưu bucket cũ, nạp bucket mới. */
+async function switchIdentity(nextGoogle: GoogleIdentity | null, nextLocal: LocalAccountPublic | null): Promise<void> {
   await persistWarriorRecord();
   if (activeOwnerKey === GUEST_OWNER_KEY) guestBaseProfile = sanitizeProfile(settings.profile, 0);
-  googleUser = nextUser;
-  activeOwnerKey = ownerKeyForSub(nextUser?.sub);
+  googleUser = nextGoogle;
+  localUser = nextGoogle ? null : nextLocal;
+  activeOwnerKey = nextGoogle
+    ? ownerKeyForSub(nextGoogle.sub)
+    : nextLocal
+      ? localOwnerKey(nextLocal.username)
+      : GUEST_OWNER_KEY;
   const record = await profileAdapter.load(activeOwnerKey).catch(() => null);
   let next: PlayerProfile;
-  if (nextUser) {
+  if (nextGoogle) {
     const identityBase = sanitizeProfile({
-      name: nextUser.name,
+      name: nextGoogle.name,
       color: DEFAULT_PROFILE.color,
       aura: DEFAULT_PROFILE.aura,
       skin: DEFAULT_SKIN,
-      sub: nextUser.sub,
-      email: nextUser.email,
-      avatar: sanitizeAvatarUrl(nextUser.picture),
-      verified: nextUser.emailVerified === true,
+      sub: nextGoogle.sub,
+      email: nextGoogle.email,
+      avatar: sanitizeAvatarUrl(nextGoogle.picture),
+      verified: nextGoogle.emailVerified === true,
+    }, 0);
+    next = applyRecordToProfile(identityBase, record);
+  } else if (nextLocal) {
+    const identityBase = sanitizeProfile({
+      name: nextLocal.displayName || nextLocal.username,
+      color: DEFAULT_PROFILE.color,
+      aura: DEFAULT_PROFILE.aura,
+      skin: DEFAULT_SKIN,
     }, 0);
     next = applyRecordToProfile(identityBase, record);
   } else {
@@ -254,24 +288,49 @@ async function handleGoogleSignedIn(user: GoogleIdentity): Promise<void> {
   audio.playNotice();
   menu.setStatus('Đang đồng bộ hồ sơ Google...', 'info');
   try {
-    await switchOwner(user);
-    menu.setStatus(`Đã xác thực Google · Xin chào ${settings.profile.name}!`, 'success');
+    logoutLocalAccount();
+    await switchIdentity(user, null);
+    menu.setStatus(`Đã đăng nhập Google · Xin chào ${settings.profile.name}!`, 'success');
     toasts.push('Đăng nhập Google thành công — hồ sơ chiến binh được lưu theo tài khoản.', 'success');
   } catch (e) {
     menu.setStatus(errorText(e), 'error');
   }
 }
 
+/** Đăng nhập / tạo tài khoản thiết bị; trả về thông báo lỗi hoặc null nếu thành công. */
+async function handleLocalAuth(
+  mode: 'login' | 'register',
+  username: string,
+  password: string,
+): Promise<string | null> {
+  const res = mode === 'register'
+    ? await registerLocalAccount(username, password)
+    : await loginLocalAccount(username, password);
+  if (!res.ok) return res.error;
+  audio.unlock();
+  audio.playNotice();
+  if (googleUser) auth.signOut();
+  await switchIdentity(null, res.account);
+  menu.setStatus(
+    mode === 'register'
+      ? `Đã tạo tài khoản "${res.account.username}" và đăng nhập. Hồ sơ chiến binh lưu trên thiết bị này.`
+      : `Đã đăng nhập "${res.account.username}" · Xin chào ${settings.profile.name}!`,
+    'success',
+  );
+  return null;
+}
+
 async function signOutToGuest(): Promise<void> {
-  if (!googleUser) return;
-  auth.signOut();
-  await switchOwner(null);
+  if (!googleUser && !localUser) return;
+  if (googleUser) auth.signOut();
+  logoutLocalAccount();
+  await switchIdentity(null, null);
   menu.setStatus('Đã đăng xuất. Bạn đang chơi với tư cách Khách (Guest).', 'info');
 }
 
-/** Nạp lại hồ sơ đã lưu của danh tính hiện tại (Google session khôi phục sau reload). */
+/** Nạp lại hồ sơ đã lưu của danh tính hiện tại (Google / tài khoản thiết bị khôi phục sau reload). */
 async function restoreIdentityAtBoot(): Promise<void> {
-  if (!googleUser) {
+  if (!googleUser && !localUser) {
     // Khách: dùng hồ sơ đã lưu trong settings + bucket Khách (nếu có).
     const record = await profileAdapter.load(activeOwnerKey).catch(() => null);
     settings.profile = applyRecordToProfile(sanitizeProfile(settings.profile, 0), record);
@@ -281,7 +340,7 @@ async function restoreIdentityAtBoot(): Promise<void> {
     pushAuthUi();
     return;
   }
-  await switchOwner(googleUser);
+  await switchIdentity(googleUser, googleUser ? null : localUser);
 }
 
 // ── Public room directory (MQTT WSS, chỉ kết nối khi người dùng bấm quét / bật công khai) ──
@@ -474,14 +533,13 @@ const menuCb: MenuCallbacks = {
       if (!ok) menu.setStatus('Không mở được đăng nhập Google. Thử lại hoặc chơi với tư cách Khách (Guest).', 'error');
     });
   },
-  onGuestMode() {
-    audio.playClick();
-    if (googleUser) {
-      void signOutToGuest();
-      return;
+  async onLocalAuth(mode, username, password) {
+    audio.unlock();
+    try {
+      return await handleLocalAuth(mode, username, password);
+    } catch (e) {
+      return errorText(e);
     }
-    menu.setStatus('Bạn đang chơi với tư cách Khách (Guest). Nhập tên, chọn màu và bấm "Chơi ngay" hoặc tạo phòng!', 'info');
-    menu.focusName();
   },
   onSignOut() {
     audio.playClick();
@@ -1312,11 +1370,13 @@ declare global {
       readonly eventCursor: () => number;
       readonly eventsSince: (cursor: number) => readonly DebugEventRecord[];
       readonly authState: () => {
-        configured: boolean; signedIn: boolean; sub: string | null; name: string; verified: boolean; avatar: string;
+        configured: boolean; signedIn: boolean; provider: AuthProvider; username: string;
+        sub: string | null; name: string; verified: boolean; avatar: string;
         stats: WarriorStats;
       };
       readonly signInWithGoogleCredential: (credential: string) => boolean;
       readonly signOutGoogle: () => void;
+      readonly localAuth: (mode: 'login' | 'register', username: string, password: string) => Promise<{ ok: boolean; error?: string }>;
       readonly directoryStatus: () => DirectoryState;
       readonly directoryPing: () => number | null;
       readonly publicRooms: () => readonly MenuRoomView[];
@@ -1349,7 +1409,9 @@ window.__evowars = {
     const clean = sanitizeProfile(settings.profile, 0);
     return {
       configured: auth.configured,
-      signedIn: googleUser !== null,
+      signedIn: googleUser !== null || localUser !== null,
+      provider: activeProvider(),
+      username: localUser?.username ?? '',
       sub: googleUser?.sub ?? null,
       name: clean.name,
       verified: googleUser !== null && clean.verified === true,
@@ -1367,6 +1429,14 @@ window.__evowars = {
     }
   },
   signOutGoogle: () => { void signOutToGuest(); },
+  localAuth: async (mode, username, password) => {
+    try {
+      const error = await handleLocalAuth(mode, username, password);
+      return error ? { ok: false, error } : { ok: true };
+    } catch (e) {
+      return { ok: false, error: errorText(e) };
+    }
+  },
   directoryStatus: () => directory.status,
   directoryPing: () => directory.ping,
   publicRooms: () => directory.rooms.map(toMenuRoom),

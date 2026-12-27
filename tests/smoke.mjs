@@ -930,19 +930,201 @@ async function testOnline(browser) {
     configured: window.__evowars.authState().configured,
     signedIn: window.__evowars.authState().signedIn,
     googleArea: !document.querySelector('.account-google')?.classList.contains('hidden'),
-    guestBtn: !document.querySelector('.btn-guest')?.classList.contains('hidden'),
+    localFormVisible: !document.querySelector('#account-panel-local')?.classList.contains('hidden'),
+    guestLabel: document.querySelector('.account-badge')?.textContent ?? '',
     fallbackBtn: !document.querySelector('.btn-google-fallback')?.classList.contains('hidden'),
     signOutHidden: document.querySelector('.btn-signout')?.classList.contains('hidden') ?? false,
     gisScripts: Array.from(document.scripts).filter((s) => /accounts\.google\.com\/gsi\/client/.test(s.src)).length,
     cardText: document.querySelector('.account-card')?.textContent ?? '',
   }));
   check(
-    'guest fallback available when Google Client ID unconfigured (no GIS script loaded)',
-    guestUi.configured === false && guestUi.signedIn === false && guestUi.googleArea && guestUi.guestBtn &&
-      guestUi.fallbackBtn && guestUi.signOutHidden && guestUi.gisScripts === 0 &&
-      guestUi.cardText.includes('Khách (Guest)') && guestUi.cardText.includes('Chơi với tư cách Khách'),
+    'guest state: device-account form + Google fallback available, no GIS script loaded',
+    guestUi.configured === false && guestUi.signedIn === false && guestUi.googleArea && guestUi.localFormVisible &&
+      guestUi.guestLabel.includes('Chơi với tư cách Khách') && guestUi.fallbackBtn && guestUi.signOutHidden &&
+      guestUi.gisScripts === 0 && guestUi.cardText.includes('Khách (Guest)') && guestUi.cardText.includes('Chơi với tư cách Khách'),
     JSON.stringify(guestUi),
   );
+
+  // 1b. Device-local account: auth tabs → register via UI → per-local profile bucket → sign out/login/reload.
+  const guestNameBefore = await a.evaluate(() => window.__evowars.authState().name);
+  const tabs0 = await a.evaluate(() => ({
+    tabsVisible: !document.querySelector('.account-tabs')?.classList.contains('hidden'),
+    localTabActive: document.querySelector('#account-tab-local')?.classList.contains('is-active') ?? false,
+    localPanelVisible: !document.querySelector('#account-panel-local')?.classList.contains('hidden'),
+    googlePanelHidden: document.querySelector('#account-panel-google')?.classList.contains('hidden') ?? false,
+  }));
+  await a.click('#account-tab-google');
+  await a.waitForTimeout(150);
+  const tabsGoogle = await a.evaluate(() => ({
+    googlePanelVisible: !document.querySelector('#account-panel-google')?.classList.contains('hidden'),
+    localPanelHidden: document.querySelector('#account-panel-local')?.classList.contains('hidden') ?? false,
+    googleTabActive: document.querySelector('#account-tab-google')?.classList.contains('is-active') ?? false,
+    fallbackVisible: !document.querySelector('.btn-google-fallback')?.classList.contains('hidden'),
+  }));
+  await a.click('#account-tab-local');
+  await a.waitForTimeout(150);
+  check(
+    'auth tabs switch between device account (default) and Google sign-in',
+    tabs0.tabsVisible && tabs0.localTabActive && tabs0.localPanelVisible && tabs0.googlePanelHidden &&
+      tabsGoogle.googlePanelVisible && tabsGoogle.localPanelHidden && tabsGoogle.googleTabActive && tabsGoogle.fallbackVisible,
+    JSON.stringify({ tabs0, tabsGoogle }),
+  );
+
+  const USER_SEL = 'input[aria-label="Tên đăng nhập"]';
+  const PASS_SEL = 'input[aria-label="Mật khẩu"]';
+  await a.fill(USER_SEL, 'arena_pro');
+  await a.fill(PASS_SEL, 'secret12');
+  await a.click('.btn-local-register');
+  await waitState(a, () => window.__evowars?.authState()?.signedIn === true && window.__evowars.authState().provider === 'local', 8000, 'A local registered');
+  await a.waitForTimeout(450);
+  const localReg = await a.evaluate(() => {
+    let profiles = {};
+    let accounts = {};
+    try { profiles = JSON.parse(localStorage.getItem('evowars.warriorProfiles.v1') || '{}'); } catch { /* ignore */ }
+    try { accounts = JSON.parse(localStorage.getItem('evowars.accounts.v1') || '{}'); } catch { /* ignore */ }
+    const st = window.__evowars.authState();
+    const acc = accounts.arena_pro;
+    let sessionUser = null;
+    try { sessionUser = JSON.parse(localStorage.getItem('evowars.local.session.v1') || 'null')?.username ?? null; } catch { /* ignore */ }
+    return {
+      provider: st.provider,
+      username: st.username,
+      signedIn: st.signedIn,
+      name: st.name,
+      accountName: document.querySelector('.account-name')?.textContent ?? '',
+      badge: document.querySelector('.account-badge')?.textContent ?? '',
+      cardSignedIn: document.querySelector('.account-card')?.classList.contains('is-signed-in') ?? false,
+      tabsHidden: document.querySelector('.account-tabs')?.classList.contains('hidden') ?? false,
+      localPanelHidden: document.querySelector('#account-panel-local')?.classList.contains('hidden') ?? false,
+      signOutVisible: !document.querySelector('.btn-signout')?.classList.contains('hidden'),
+      googleAreaHidden: document.querySelector('.account-google')?.classList.contains('hidden') ?? false,
+      sessionUser,
+      scheme: acc?.scheme ?? '',
+      salt: typeof acc?.salt === 'string' && acc.salt.length > 0,
+      hashLeaksPassword: JSON.stringify(acc ?? {}).includes('secret12'),
+      hasPasswordField: acc ? ('password' in acc) : true,
+      bucketName: profiles['local:arena_pro']?.displayName ?? null,
+      guestBucketName: profiles.guest?.displayName ?? null,
+    };
+  });
+  check(
+    'register creates device account (salted PBKDF2 hash, no plaintext), signs in, saves local:<user> bucket',
+    localReg.provider === 'local' && localReg.username === 'arena_pro' && localReg.signedIn &&
+      localReg.name === 'arena_pro' && localReg.accountName === 'arena_pro' &&
+      localReg.badge.includes('Tài khoản thiết bị') && localReg.cardSignedIn && localReg.tabsHidden &&
+      localReg.localPanelHidden && localReg.signOutVisible && localReg.googleAreaHidden &&
+      localReg.sessionUser === 'arena_pro' && localReg.scheme === 'pbkdf2-sha256' && localReg.salt &&
+      !localReg.hashLeaksPassword && !localReg.hasPasswordField && localReg.bucketName === 'arena_pro' &&
+      localReg.guestBucketName !== 'arena_pro',
+    JSON.stringify(localReg),
+  );
+
+  await a.fill(NAME_SEL, 'ProArena');
+  await a.waitForTimeout(400);
+  const localRenamed = await a.evaluate(() => {
+    let profiles = {};
+    let settings = {};
+    try { profiles = JSON.parse(localStorage.getItem('evowars.warriorProfiles.v1') || '{}'); } catch { /* ignore */ }
+    try { settings = JSON.parse(localStorage.getItem('evowars.settings.v1') || '{}'); } catch { /* ignore */ }
+    return {
+      bucketName: profiles['local:arena_pro']?.displayName ?? null,
+      guestBucketName: profiles.guest?.displayName ?? null,
+      profileName: settings.profile?.name ?? '',
+      leakedGoogle: !!(settings.profile?.sub || settings.profile?.verified),
+    };
+  });
+  check(
+    'rename persists to local:<user> bucket; device profile has no Google identity fields',
+    localRenamed.bucketName === 'ProArena' && localRenamed.guestBucketName !== 'ProArena' &&
+      localRenamed.profileName === 'ProArena' && !localRenamed.leakedGoogle,
+    JSON.stringify(localRenamed),
+  );
+
+  await a.click('.btn-signout');
+  await waitState(a, () => window.__evowars?.authState()?.signedIn === false, 6000, 'A local signed out');
+  await a.waitForTimeout(400);
+  const localOut = await a.evaluate(() => {
+    let keys = [];
+    let accountKeys = [];
+    try { keys = Object.keys(JSON.parse(localStorage.getItem('evowars.warriorProfiles.v1') || '{}')).sort(); } catch { /* ignore */ }
+    try { accountKeys = Object.keys(JSON.parse(localStorage.getItem('evowars.accounts.v1') || '{}')); } catch { /* ignore */ }
+    return {
+      provider: window.__evowars.authState().provider,
+      name: window.__evowars.authState().name,
+      sessionKey: localStorage.getItem('evowars.local.session.v1'),
+      tabsVisible: !document.querySelector('.account-tabs')?.classList.contains('hidden'),
+      localPanelVisible: !document.querySelector('#account-panel-local')?.classList.contains('hidden'),
+      accountsKept: accountKeys.includes('arena_pro'),
+      keys,
+    };
+  });
+  check(
+    'sign out of device account clears session, restores guest identity, keeps account + local:<user> bucket',
+    localOut.provider === 'guest' && localOut.sessionKey === null && localOut.name === guestNameBefore &&
+      localOut.tabsVisible && localOut.localPanelVisible && localOut.accountsKept &&
+      localOut.keys.includes('local:arena_pro') && localOut.keys.includes('guest'),
+    JSON.stringify({ ...localOut, expectedGuestName: guestNameBefore }),
+  );
+
+  await a.fill(USER_SEL, 'arena_pro');
+  await a.fill(PASS_SEL, 'wrongpass');
+  await a.click('.btn-local-login');
+  await a
+    .waitForFunction(() => document.querySelector('.account-local-msg')?.classList.contains('kind-error'), undefined, { timeout: 6000 })
+    .catch(() => undefined);
+  const wrongPass = await a.evaluate(() => ({
+    signedIn: window.__evowars.authState().signedIn,
+    msg: document.querySelector('.account-local-msg')?.textContent ?? '',
+  }));
+  check(
+    'wrong password is rejected with a Vietnamese error and stays signed out',
+    wrongPass.signedIn === false && wrongPass.msg.includes('Sai tên đăng nhập hoặc mật khẩu'),
+    JSON.stringify(wrongPass),
+  );
+
+  await a.fill(PASS_SEL, 'secret12');
+  await a.click('.btn-local-login');
+  await waitState(a, () => window.__evowars?.authState()?.signedIn === true && window.__evowars.authState().provider === 'local', 8000, 'A local logged in');
+  await a.waitForTimeout(400);
+  const localLogin = await a.evaluate(() => ({
+    provider: window.__evowars.authState().provider,
+    name: window.__evowars.authState().name,
+    accountName: document.querySelector('.account-name')?.textContent ?? '',
+    nameInput: document.querySelector('input[aria-label="Tên hiển thị"]')?.value ?? '',
+  }));
+  check(
+    'device login restores the saved local profile (ProArena)',
+    localLogin.provider === 'local' && localLogin.name === 'ProArena' && localLogin.accountName === 'ProArena' &&
+      localLogin.nameInput === 'ProArena',
+    JSON.stringify(localLogin),
+  );
+
+  await a.reload({ waitUntil: 'domcontentloaded' });
+  await waitState(a, () => window.__evowars?.screen() === 'menu', 15000, 'A menu after local reload');
+  const localRestoredOk = await a
+    .waitForFunction(() => window.__evowars?.authState()?.signedIn === true && window.__evowars.authState().provider === 'local', undefined, { timeout: 8000 })
+    .then(() => true)
+    .catch(() => false);
+  await a.waitForTimeout(450);
+  const localRestored = await a.evaluate(() => ({
+    provider: window.__evowars.authState().provider,
+    username: window.__evowars.authState().username,
+    name: window.__evowars.authState().name,
+    badge: document.querySelector('.account-badge')?.textContent ?? '',
+    accountName: document.querySelector('.account-name')?.textContent ?? '',
+  }));
+  check(
+    'reload restores device-account session + renamed profile',
+    localRestoredOk && localRestored.provider === 'local' && localRestored.username === 'arena_pro' &&
+      localRestored.name === 'ProArena' && localRestored.accountName === 'ProArena' &&
+      localRestored.badge.includes('Tài khoản thiết bị'),
+    JSON.stringify(localRestored),
+  );
+  await shot(a, 'online-local-account');
+
+  await a.click('.btn-signout');
+  await waitState(a, () => window.__evowars?.authState()?.signedIn === false, 6000, 'A local signed out again');
+  await a.waitForTimeout(350);
 
   // 2. Fake Google credential → verified account card + persisted session + per-sub profile bucket.
   const accepted = await a.evaluate((cred) => window.__evowars.signInWithGoogleCredential(cred), jwt);
@@ -1042,7 +1224,8 @@ async function testOnline(browser) {
       sessionKey: localStorage.getItem('evowars.google.session.v1'),
       accountName: document.querySelector('.account-name')?.textContent ?? '',
       googleAreaVisible: !document.querySelector('.account-google')?.classList.contains('hidden'),
-      guestBtnVisible: !document.querySelector('.btn-guest')?.classList.contains('hidden'),
+      tabsVisible: !document.querySelector('.account-tabs')?.classList.contains('hidden'),
+      localPanelVisible: !document.querySelector('#account-panel-local')?.classList.contains('hidden'),
       signOutHidden: document.querySelector('.btn-signout')?.classList.contains('hidden') ?? false,
       bucketKeys: keys,
       sub,
@@ -1051,7 +1234,7 @@ async function testOnline(browser) {
   check(
     'sign out clears session, returns to Guest, keeps per-sub profile bucket',
     signedOut.signedIn === false && signedOut.sessionKey === null && signedOut.accountName === 'Khách (Guest)' &&
-      signedOut.googleAreaVisible && signedOut.guestBtnVisible && signedOut.signOutHidden &&
+      signedOut.googleAreaVisible && signedOut.tabsVisible && signedOut.localPanelVisible && signedOut.signOutHidden &&
       signedOut.bucketKeys.includes(`google:${SUB}`),
     JSON.stringify(signedOut),
   );
