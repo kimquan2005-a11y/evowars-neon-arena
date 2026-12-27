@@ -55,7 +55,7 @@ export class Camera {
     const targetZoomFactor = Camera.zoomFactorFor(tier);
     this.zoomFactor = lerp(this.zoomFactor, targetZoomFactor, 1 - Math.exp(-2.8 * dt));
     this.zoomPunch = lerp(this.zoomPunch, 0, 1 - Math.exp(-4.2 * dt));
-    const targetZoom = this.baseZoom * Math.max(0.55, this.zoomFactor - this.zoomPunch);
+    const targetZoom = this.baseZoom * Math.max(0.50, this.zoomFactor - this.zoomPunch);
     this.zoom = lerp(this.zoom, targetZoom, 1 - Math.exp(-5.5 * dt));
 
     // Smooth the look-ahead separately so aim swings never jerk the camera.

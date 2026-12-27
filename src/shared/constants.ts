@@ -15,7 +15,7 @@ export const PING_INTERVAL_MS = 1500;
 export const DISCONNECT_TIMEOUT_MS = 4500;
 export const PEER_RECONNECT_GRACE_MS = 10000;
 
-export const ARENA_RADIUS = 1600;
+export const ARENA_RADIUS = 2500;
 export const MAX_HUMANS = 8;
 export const MAX_BOTS = 7;
 export const MAX_PARTICIPANTS = 8;
@@ -40,12 +40,16 @@ export const FX_CAPS = {
   evolveSpark: 30,
 } as const;
 
-/** Energy pylons inside the arena (circle obstacles). */
+/** Energy pylons inside the wide arena (inner sanctuary + outer bastion circle obstacles). */
 export const PYLONS: ReadonlyArray<{ x: number; y: number; r: number }> = [
-  { x: 600, y: 600, r: 66 },
-  { x: -600, y: 600, r: 66 },
-  { x: -600, y: -600, r: 66 },
-  { x: 600, y: -600, r: 66 },
+  { x: 820, y: 820, r: 72 },
+  { x: -820, y: 820, r: 72 },
+  { x: -820, y: -820, r: 72 },
+  { x: 820, y: -820, r: 72 },
+  { x: 1640, y: 0, r: 76 },
+  { x: -1640, y: 0, r: 76 },
+  { x: 0, y: 1640, r: 76 },
+  { x: 0, y: -1640, r: 76 },
 ];
 
 // ── Palette / profiles (mirrors src/render/palette.ts) ───────────────────────
@@ -91,8 +95,11 @@ export const DEFAULT_SETTINGS: RoomSettings = {
 export const DURATION_OPTIONS = [120, 180, 300, 480, 600] as const;
 export const MIN_DURATION = 120;
 export const MAX_DURATION = 600;
+/** Thời lượng cố định của Đấu Trường Vô Tận (30 phút, host-authoritative). */
+export const ENDLESS_DURATION = 1800;
+export const GAME_MODES: ReadonlyArray<GameMode> = ['deathmatch', 'survival', 'endless'];
 
-export const MODE_LABELS: Record<GameMode, { label: string; hint: string }> = {
+export const MODE_LABELS: Record<GameMode, { label: string; hint: string; tag?: string }> = {
   deathmatch: {
     label: 'Tử Chiến',
     hint: 'Hồi sinh sau 3s. Hết giờ vào Sudden Death (XP ×2, vòng bo co). Chạm 15 kill hoặc dẫn đầu khi kết thúc để thắng.',
@@ -100,6 +107,11 @@ export const MODE_LABELS: Record<GameMode, { label: string; hint: string }> = {
   survival: {
     label: 'Sinh Tồn',
     hint: 'Mỗi chiến binh có 3 mạng. Hết mạng là bị loại. Người trụ lại cuối cùng thắng.',
+  },
+  endless: {
+    label: 'Vô Tận 30 Phút',
+    tag: 'MAP MỚI',
+    hint: 'Đấu trường riêng rộng lớn, hồi sinh vô hạn sau 2 giây, giữ nguyên cấp tiến hóa và XP. Đánh liên tục 30 phút — hết giờ tổng kết và phòng tự đóng.',
   },
 };
 
@@ -212,7 +224,8 @@ export function sanitizeProfile(raw: unknown, fallbackIndex = 0): PlayerProfile 
 
 export function sanitizeSettings(raw: unknown, fallback: RoomSettings = DEFAULT_SETTINGS): RoomSettings {
   const r = (raw && typeof raw === 'object' ? raw : {}) as Partial<RoomSettings>;
-  const mode: GameMode = r.mode === 'survival' ? 'survival' : r.mode === 'deathmatch' ? 'deathmatch' : fallback.mode;
+  const mode: GameMode =
+    r.mode === 'survival' || r.mode === 'deathmatch' || r.mode === 'endless' ? r.mode : fallback.mode;
   const botDifficulty: BotDifficulty =
     r.botDifficulty === 'easy' || r.botDifficulty === 'hard' || r.botDifficulty === 'normal'
       ? r.botDifficulty
@@ -228,14 +241,17 @@ export function sanitizeSettings(raw: unknown, fallback: RoomSettings = DEFAULT_
       DURATION_OPTIONS[0],
     );
   }
+  // Endless luôn khoá 30:00 bất kể client gửi gì (host vẫn là nơi quyết định cuối cùng).
+  if (mode === 'endless') durationSec = ENDLESS_DURATION;
   return { mode, botCount, botDifficulty, durationSec };
 }
 
+/** MM:SS (phút luôn 2 chữ số) — đồng hồ trận đấu hiển thị giống nhau trên mọi thiết bị. */
 export function formatTime(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
   const m = Math.floor(s / 60);
   const r = s % 60;
-  return `${m}:${r.toString().padStart(2, '0')}`;
+  return `${m.toString().padStart(2, '0')}:${r.toString().padStart(2, '0')}`;
 }
 
 export function formatDurationLabel(sec: number): string {

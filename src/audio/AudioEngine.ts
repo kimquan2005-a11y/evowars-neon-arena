@@ -1,3 +1,4 @@
+import { MAX_TIER } from '../shared/balance';
 import type { PickupKind } from '../shared/types';
 
 interface ToneOpts {
@@ -208,11 +209,12 @@ export class AudioEngine {
 
   playSlash(tier: number): void {
     if (!this.ready() || this.throttled('slash', 65)) return;
-    const t = clamp(tier, 0, 11);
-    const base = 520 + t * 34;
+    const norm = clamp(tier, 0, MAX_TIER) / Math.max(1, MAX_TIER);
+    const t = norm * 11;
+    const base = 520 + t * 38;
     this.noise({ dur: 0.15, gain: 0.2, type: 'bandpass', f0: base * 2.4, f1: base * 0.7, q: 1.1 });
     this.tone({ freq: base, to: base * 0.45, dur: 0.13, type: 'sawtooth', gain: 0.055 });
-    if (t >= 6) {
+    if (norm >= 0.48) {
       this.tone({ freq: base * 2.2, to: base * 1.1, dur: 0.12, type: 'triangle', gain: 0.045 });
     }
   }

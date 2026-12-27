@@ -1,5 +1,5 @@
 import { FX_CAPS, PARTICLE_BUDGET } from '../shared/constants';
-import { getTierBalance } from '../shared/balance';
+import { MAX_TIER, getTierBalance } from '../shared/balance';
 import { getEvolution } from '../shared/evolution';
 import { BLOOD, CYAN, EMBER, GOLD, ICE, INK, MAGENTA, TOXIC, VIOLET, WHITE, hexToRgb, withAlpha } from './palette';
 import { ITEMS } from '../shared/items';
@@ -227,10 +227,11 @@ export class VfxSystem {
     s.tier = tier;
     s.combo = combo;
     s.color = color; s.trail = trail; s.aura = aura;
-    s.maxLife = 0.22 + Math.min(0.1, tier * 0.009) + (range !== undefined && range > bal.range * 1.2 ? 0.05 : 0) + (combo >= 3 ? 0.05 : 0);
+    const t12 = (Math.max(0, Math.min(MAX_TIER, tier)) / Math.max(1, MAX_TIER)) * 11;
+    s.maxLife = 0.22 + Math.min(0.11, t12 * 0.01) + (range !== undefined && range > bal.range * 1.2 ? 0.05 : 0) + (combo >= 3 ? 0.05 : 0);
     s.life = s.maxLife;
     // A few sparks flung from the leading edge.
-    const n = this.budget(4 + Math.min(6, Math.floor(tier / 2)));
+    const n = this.budget(4 + Math.min(7, Math.floor(t12 / 1.7)));
     for (let i = 0; i < n; i++) {
       const a = angle + dir * s.half * (0.4 + Math.random() * 0.75);
       const sp = 120 + Math.random() * 240;
@@ -265,8 +266,8 @@ export class VfxSystem {
     w.maxLife = heavy ? 0.34 : 0.24; w.life = w.maxLife;
     w.color = heavy ? GOLD : WHITE;
     w.width = heavy ? 5 : 3;
-    // Tier 7+ heavier feel.
-    if (tier >= 6) {
+    // Higher-tier heavier impact feel.
+    if (tier >= Math.floor(MAX_TIER * 0.4)) {
       w.r1 *= 1.15;
     }
     this.addText(x, y - 24, heavy ? `-${dmg}!` : `-${dmg}`, heavy ? GOLD : MAGENTA, heavy ? 26 : 21, 0.72);
@@ -303,8 +304,10 @@ export class VfxSystem {
   }
 
   addEvolve(x: number, y: number, tier: number, color: string, aura: string, merged = 1): void {
-    const evo = tier >= 0 ? tier : 0;
-    const c = evo >= 9 ? MAGENTA : evo >= 5 ? VIOLET : CYAN;
+    const evo = Math.max(0, Math.min(MAX_TIER, tier));
+    const norm = evo / Math.max(1, MAX_TIER);
+    const t12 = norm * 11;
+    const c = norm >= 0.72 ? MAGENTA : norm >= 0.38 ? VIOLET : CYAN;
     const bonus = clamp01((merged - 1) / 3);
     // Expanding rings: merged multi-level jumps chain a few bigger shockwaves
     // (ring count and radius are capped so a huge XP jump never floods the screen).
@@ -322,16 +325,17 @@ export class VfxSystem {
     }
     // Bright flash bloom at the body.
     if (bonus > 0.01) {
-      this.addShock(x, y, 20, (180 + tier * 16) * (1 + bonus * 0.5), c, 0.5, 9);
+      this.addShock(x, y, 20, (180 + t12 * 18) * (1 + bonus * 0.5), c, 0.5, 9);
     }
   }
 
   addDeath(x: number, y: number, tier: number, color: string, aura: string): void {
     const bal = getTierBalance(tier);
-    const n = this.budget(Math.min(FX_CAPS.deathBurst, 26 + Math.floor(tier * 1.4)));
+    const t12 = (Math.max(0, Math.min(MAX_TIER, tier)) / Math.max(1, MAX_TIER)) * 11;
+    const n = this.budget(Math.min(FX_CAPS.deathBurst, 26 + Math.floor(t12 * 1.4)));
     for (let i = 0; i < n; i++) {
       const a = Math.random() * TAU;
-      const sp = 100 + Math.random() * (260 + tier * 16);
+      const sp = 100 + Math.random() * (260 + t12 * 18);
       const col = i % 4 === 0 ? WHITE : i % 3 === 0 ? aura : color;
       this.spawnParticle(
         x + Math.cos(a) * bal.radius * 0.4, y + Math.sin(a) * bal.radius * 0.4,
@@ -634,20 +638,22 @@ export class VfxSystem {
     ctx.lineJoin = 'round';
     for (const s of this.slashes) {
       if (!s.active) continue;
-      if (s.x < bounds.left - 260 || s.x > bounds.right + 260 || s.y < bounds.top - 260 || s.y > bounds.bottom + 260) continue;
+      const pad = s.range + 90;
+      if (s.x < bounds.left - pad || s.x > bounds.right + pad || s.y < bounds.top - pad || s.y > bounds.bottom + pad) continue;
+      const t12 = (Math.max(0, Math.min(MAX_TIER, s.tier)) / Math.max(1, MAX_TIER)) * 12;
       const p = clamp01(1 - s.life / s.maxLife);
       const reveal = easeOutCubic(clamp01(p * 1.9));
       const fade = Math.pow(1 - p, 1.45);
       const start = s.angle - s.dir * s.half;
       const end = start + s.dir * s.sweep * reveal;
       const radius = s.range * (0.86 + 0.14 * reveal);
-      const big = (s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1) * (0.8 + s.tier * 0.05);
+      const big = (s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1) * (0.8 + t12 * 0.048);
       const a0 = s.dir === 1 ? start : end;
       const a1 = s.dir === 1 ? end : start;
       const ccw = s.dir !== 1;
       ctx.globalAlpha = fade * 0.92;
       ctx.strokeStyle = INK;
-      ctx.lineWidth = (26 + s.tier * 1.4) * big;
+      ctx.lineWidth = (26 + t12 * 1.4) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius - 10, a0, a1, ccw);
       ctx.stroke();
@@ -702,49 +708,51 @@ export class VfxSystem {
     ctx.globalAlpha = 1;
     for (const s of this.slashes) {
       if (!s.active) continue;
-      if (s.x < bounds.left - 260 || s.x > bounds.right + 260 || s.y < bounds.top - 260 || s.y > bounds.bottom + 260) continue;
+      const pad = s.range + 90;
+      if (s.x < bounds.left - pad || s.x > bounds.right + pad || s.y < bounds.top - pad || s.y > bounds.bottom + pad) continue;
+      const t12 = (Math.max(0, Math.min(MAX_TIER, s.tier)) / Math.max(1, MAX_TIER)) * 12;
       const p = clamp01(1 - s.life / s.maxLife);
       const reveal = easeOutCubic(clamp01(p * 1.9));
       const fade = Math.pow(1 - p, 1.45);
       const start = s.angle - s.dir * s.half;
       const end = start + s.dir * s.sweep * reveal;
       const radius = s.range * (0.86 + 0.14 * reveal);
-      const big = (s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1) * (0.8 + s.tier * 0.05);
+      const big = (s.combo >= 3 ? 1.45 : s.combo >= 2 ? 1.12 : 1) * (0.8 + t12 * 0.048);
       const a0 = s.dir === 1 ? start : end;
       const a1 = s.dir === 1 ? end : start;
       const ccw = s.dir !== 1;
       // Outer bloom sweep.
       ctx.globalAlpha = fade * 0.26;
       ctx.strokeStyle = s.trail;
-      ctx.lineWidth = (30 + s.tier * 1.6) * big;
+      ctx.lineWidth = (30 + t12 * 1.6) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius - 8, a0, a1, ccw);
       ctx.stroke();
       // Mid neon band.
       ctx.globalAlpha = fade * 0.84;
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = (13 + s.tier * 0.9) * big;
+      ctx.lineWidth = (13 + t12 * 0.9) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius - 2, a0, a1, ccw);
       ctx.stroke();
       // White-hot cutting core.
       ctx.globalAlpha = fade * 0.96;
-      ctx.strokeStyle = s.tier >= 10 ? WHITE : ICE;
-      ctx.lineWidth = (3.4 + s.tier * 0.22) * big;
+      ctx.strokeStyle = s.tier >= Math.floor(MAX_TIER * 0.8) ? WHITE : ICE;
+      ctx.lineWidth = (3.4 + t12 * 0.22) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius + 2, a0, a1, ccw);
       ctx.stroke();
       // Aura tint far layer.
       ctx.globalAlpha = fade * 0.34;
       ctx.strokeStyle = s.aura;
-      ctx.lineWidth = (6 + s.tier * 0.4) * big;
+      ctx.lineWidth = (6 + t12 * 0.4) * big;
       ctx.beginPath();
       ctx.arc(s.x, s.y, radius - 16, a0, a1, ccw);
       ctx.stroke();
       // Bright head spark at the leading tip.
       const hx = s.x + Math.cos(end) * radius;
       const hy = s.y + Math.sin(end) * radius;
-      drawGlow(ctx, hx, hy, (26 + s.tier * 2.2) * big, s.trail, fade * 0.9);
+      drawGlow(ctx, hx, hy, (26 + t12 * 2.2) * big, s.trail, fade * 0.9);
     }
     ctx.restore();
 

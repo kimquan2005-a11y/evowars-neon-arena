@@ -279,11 +279,17 @@
 }
 
 .hud-timer.danger {
-  color: #ffd166;
+  color: #ff4d66;
   text-shadow:
     -2px -2px 0 var(--ink), 2px -2px 0 var(--ink),
     -2px 2px 0 var(--ink), 2px 2px 0 var(--ink),
-    0 3px 0 var(--ink), 0 0 18px rgba(255, 59, 92, 0.7);
+    0 3px 0 var(--ink), 0 0 18px rgba(255, 59, 92, 0.8);
+  animation: hudTimerDanger 0.72s ease-in-out infinite;
+}
+
+@keyframes hudTimerDanger {
+  0%, 100% { color: #ff4d66; transform: scale(1); opacity: 1; }
+  50% { color: #ffd166; transform: scale(1.07); opacity: 0.82; }
 }
 
 .hud-score-row {

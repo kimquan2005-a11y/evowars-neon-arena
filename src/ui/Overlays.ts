@@ -1,5 +1,5 @@
-import { RESULTS_DURATION } from '../shared/balance';
-import { MODE_LABELS } from '../shared/constants';
+import { ENDLESS, RESULTS_DURATION } from '../shared/balance';
+import { MODE_LABELS, formatTime } from '../shared/constants';
 import { getEvolution } from '../shared/evolution';
 import type { GameMode, MatchResult } from '../shared/types';
 import { drawChibiIcon } from '../render/chibiIcon';
@@ -229,6 +229,10 @@ export interface ResultsView {
   solo: boolean;
   mode: GameMode;
   newBest: boolean;
+  /** Endless: thời gian chơi thực tế của trận (giây). */
+  elapsedSec?: number;
+  /** Endless: số giây còn lại trước khi phòng tự đóng (từ host). */
+  closeInSec?: number;
 }
 
 const MEDALS = ['#ffd166', '#c9d6ee', '#e08c4f'] as const;
@@ -242,9 +246,13 @@ export class ResultsOverlay {
   private readonly tableBody: HTMLTableSectionElement;
   private readonly hostActions: HTMLDivElement;
   private readonly guestNote: HTMLDivElement;
+  private readonly endlessNote: HTMLDivElement;
+  private readonly deathHead: HTMLTableCellElement;
+  private readonly comboHead: HTMLTableCellElement;
   private readonly countdownEl: HTMLDivElement;
   private readonly countdownFill: HTMLElement;
   private shownAt = 0;
+  private countdownDur = RESULTS_DURATION;
   private lastCountText = '';
   private lastCountSec = -1;
   private open = false;
@@ -273,9 +281,11 @@ export class ResultsOverlay {
     const table = el('table', 'results-table');
     const thead = el('thead');
     const headRow = el('tr');
-    for (const h of ['#', 'Chiến binh', 'Cấp tiến hóa', 'Kill', 'Chết', 'Combo', 'Điểm']) {
-      headRow.appendChild(el('th', '', h));
-    }
+    const headCells = ['#', 'Chiến binh', 'Cấp tiến hóa', 'Kill', 'Chết', 'Combo', 'Điểm']
+      .map((h) => el('th', '', h));
+    for (const th of headCells) headRow.appendChild(th);
+    this.deathHead = headCells[4]!;
+    this.comboHead = headCells[5]!;
     thead.appendChild(headRow);
     table.appendChild(thead);
     this.tableBody = el('tbody');
@@ -284,6 +294,12 @@ export class ResultsOverlay {
     modal.appendChild(tableWrap);
 
     const foot = el('div', 'results-foot');
+    this.endlessNote = el(
+      'div',
+      'results-endless-note hidden',
+      'Đấu Trường Vô Tận đã hết giờ — phòng sẽ tự đóng và mọi người trở về màn hình chính.',
+    );
+    foot.appendChild(this.endlessNote);
     this.countdownEl = el('div', 'results-countdown');
     const countText = el('span', 'results-count-text', '');
     this.countdownEl.appendChild(countText);
@@ -332,18 +348,32 @@ export class ResultsOverlay {
     const sorted = [...view.results].sort((a, b) => a.rank - b.rank);
     const me = sorted.find((r) => r.id === view.localId) ?? null;
     const won = me?.rank === 1;
+    const endless = view.mode === 'endless';
+    const elapsedSec = Math.max(0, Math.round(view.elapsedSec ?? 0));
     const modeLabel = MODE_LABELS[view.mode].label.toUpperCase();
 
-    this.kickerEl.textContent = `${modeLabel} · KẾT QUẢ TRẬN ĐẤU`;
-    this.titleEl.textContent = won ? 'CHIẾN THẮNG!' : me ? `HẠNG #${me.rank}` : 'TRẬN ĐẤU KẾT THÚC';
+    this.kickerEl.textContent = endless ? `${modeLabel} · TỔNG KẾT` : `${modeLabel} · KẾT QUẢ TRẬN ĐẤU`;
+    this.titleEl.textContent = endless
+      ? (won ? 'NHÀ VÔ ĐỊCH VÔ TẬN!' : me ? `HẠNG #${me.rank}` : 'HẾT GIỜ!')
+      : (won ? 'CHIẾN THẮNG!' : me ? `HẠNG #${me.rank}` : 'TRẬN ĐẤU KẾT THÚC');
     this.titleEl.classList.toggle('is-win', won);
     this.titleEl.classList.toggle('is-loss', !won);
-    this.subEl.textContent = won
-      ? 'Bạn đã thống trị đấu trường Neon. Tiếp tục tiến hóa nào!'
-      : me
-        ? `Bạn đạt ${me.kills} kill · Cấp ${me.topTier + 1} (${getEvolution(me.topTier).name}) · ${Math.round(me.score).toLocaleString('vi-VN')} điểm.`
-        : 'Trận đấu đã khép lại.';
+    this.subEl.textContent = endless
+      ? (me
+        ? `Bạn đạt ${me.kills} kill · Cấp ${me.topTier + 1} (${getEvolution(me.topTier).name}) · ${me.respawns} lần hồi sinh · Thời gian ${formatTime(elapsedSec)}.`
+        : 'Đấu Trường Vô Tận đã khép lại.')
+      : (won
+        ? 'Bạn đã thống trị đấu trường Neon. Tiếp tục tiến hóa nào!'
+        : me
+          ? `Bạn đạt ${me.kills} kill · Cấp ${me.topTier + 1} (${getEvolution(me.topTier).name}) · ${Math.round(me.score).toLocaleString('vi-VN')} điểm.`
+          : 'Trận đấu đã khép lại.');
     restartPop(this.titleEl);
+    this.deathHead.textContent = endless ? 'Hồi sinh' : 'Chết';
+    this.comboHead.textContent = endless ? 'Thời gian' : 'Combo';
+    this.countdownDur = endless
+      ? Math.max(1, view.closeInSec ?? ENDLESS.resultsCloseDelay)
+      : RESULTS_DURATION;
+    this.root.classList.toggle('results-endless', endless);
 
     // Podium (top 3)
     this.podiumEl.replaceChildren();
@@ -371,7 +401,9 @@ export class ResultsOverlay {
       drawChibiIcon(orbCanvas, r.topTier, 52, { accent: r.color, facing: 0.3, portrait: true });
       col.appendChild(orb);
       col.appendChild(el('div', 'podium-name', r.name));
-      col.appendChild(el('div', 'podium-meta', `${r.kills} kill · Cấp ${r.topTier + 1}`));
+      col.appendChild(el('div', 'podium-meta', endless
+        ? `${r.kills} kill · Cấp ${r.topTier + 1} · ${r.respawns} hồi sinh`
+        : `${r.kills} kill · Cấp ${r.topTier + 1}`));
       const evo = getEvolution(r.topTier);
       col.appendChild(el('div', 'podium-evo', `${evo.name} — ${evo.title}`));
       col.appendChild(el('div', 'podium-score', `${Math.round(r.score).toLocaleString('vi-VN')} điểm`));
@@ -406,17 +438,18 @@ export class ResultsOverlay {
       tdEvo.appendChild(el('span', 'res-evo-name', ` · ${evo.name}`));
       tr.appendChild(tdEvo);
       tr.appendChild(el('td', 'res-num', String(r.kills)));
-      tr.appendChild(el('td', 'res-num res-deaths', String(r.deaths)));
-      tr.appendChild(el('td', 'res-num', `x${r.bestCombo}`));
+      tr.appendChild(el('td', 'res-num res-deaths', String(endless ? r.respawns : r.deaths)));
+      tr.appendChild(el('td', 'res-num', endless ? formatTime(elapsedSec) : `x${r.bestCombo}`));
       tr.appendChild(el('td', 'res-score', Math.round(r.score).toLocaleString('vi-VN')));
       frag.appendChild(tr);
     }
     this.tableBody.replaceChildren(frag);
 
-    show(this.hostActions, view.isHost);
-    show(this.guestNote, !view.isHost);
+    show(this.hostActions, view.isHost && !endless);
+    show(this.guestNote, !view.isHost && !endless);
+    show(this.endlessNote, endless);
     show(this.root, true);
-    if (view.isHost) {
+    if (view.isHost && !endless) {
       const first = this.hostActions.querySelector('button');
       if (first instanceof HTMLButtonElement) first.focus();
     }
@@ -427,24 +460,26 @@ export class ResultsOverlay {
     show(this.root, false);
   }
 
-  /** Update the local auto-return countdown (call from rAF). */
+  /** Update the local auto-return / auto-close countdown (call from rAF). */
   tick(nowMs: number): void {
     if (!this.open) return;
     const elapsed = Math.max(0, (nowMs - this.shownAt) / 1000);
-    const remain = Math.max(0, RESULTS_DURATION - elapsed);
+    const dur = this.countdownDur;
+    const remain = Math.max(0, dur - elapsed);
     const sec = Math.ceil(remain);
     if (sec !== this.lastCountSec) {
       this.lastCountSec = sec;
+      const closing = this.root.classList.contains('results-endless');
       const text = remain > 0.05
-        ? `Tự động trở về phòng chờ sau ${sec}s`
-        : 'Đang trở về phòng chờ...';
+        ? (closing ? `Phòng sẽ tự đóng sau ${sec}s` : `Tự động trở về phòng chờ sau ${sec}s`)
+        : (closing ? 'Đang đóng phòng...' : 'Đang trở về phòng chờ...');
       if (text !== this.lastCountText) {
         this.lastCountText = text;
         const span = this.countdownEl.querySelector('.results-count-text');
         if (span) span.textContent = text;
       }
     }
-    const frac = Math.max(0, Math.min(1, remain / RESULTS_DURATION));
+    const frac = Math.max(0, Math.min(1, remain / dur));
     const tf = `scaleX(${frac.toFixed(3)})`;
     if (this.countdownFill.style.transform !== tf) this.countdownFill.style.transform = tf;
   }

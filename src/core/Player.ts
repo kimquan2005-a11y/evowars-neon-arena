@@ -42,7 +42,7 @@ export function createSimPlayer(
     exp: INITIAL_EXP, maxExp: maxExpForTier(0), totalExp: 0, sprinting: false,
     hp: bal.maxHp, maxHp: bal.maxHp,
     lives: survival ? SURVIVAL_LIVES : 0,
-    kills: 0, deaths: 0, combo: 0, comboTimer: 0, bestCombo: 0,
+    kills: 0, deaths: 0, respawns: 0, combo: 0, comboTimer: 0, bestCombo: 0,
     alive: true, eliminated: false, score: 0,
     deadFor: 0, lastKillAt: 0, lastDamagedAt: -999,
     attackPhase: 'idle', attackTimer: 0, attackDur: 0, attackId: 0, attackAngle: 0, attackDir: -1,

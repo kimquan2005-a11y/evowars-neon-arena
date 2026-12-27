@@ -26,6 +26,7 @@ import {
   COMBO_WINDOW,
   COUNTDOWN_SEC,
   DEATH_XP_RETENTION,
+  ENDLESS,
   EXP_CONFIG,
   FIRE_AURA_DMG_MULT,
   FIRE_AURA_RADIUS,
@@ -96,6 +97,7 @@ import { getEvolution } from '../shared/evolution';
 import { BUFF_KINDS, ITEM_DEFS, ITEM_INDEX, ITEMS, PICKUP_KINDS, type ItemDef } from '../shared/items';
 import { mulberry32, randInt, type Rng } from '../shared/rng';
 import type {
+  ArenaMap,
   AttackPhase,
   BuffKind,
   ClientInput,
@@ -137,7 +139,8 @@ export { RESPAWN_EARLY, RESULTS_DURATION };
 export class GameSim implements BotWorld {
   readonly settings: RoomSettings;
   readonly mode: GameMode;
-  readonly duration: number;
+  /** Endless is always 1800s; kept mutable only for host-local debug time skip. */
+  duration: number;
   readonly seed: number;
   readonly rng: Rng;
   readonly tuning: BotTuning;
@@ -178,10 +181,34 @@ export class GameSim implements BotWorld {
   /** Impulse tách thân khi va chạm (0.25–0.4 theo yêu cầu mượt). */
   private static readonly BODY_SEPARATION_IMPULSE = 0.35;
 
+  /** Endless rules are mode-derived so every layer (host/client/server) agrees. */
+  get isEndless(): boolean {
+    return this.mode === 'endless';
+  }
+
+  get arenaMap(): ArenaMap {
+    return this.mode === 'endless' ? 'endless' : 'neon';
+  }
+
+  /** Authoritative respawn delay for the active mode. */
+  get respawnDelay(): number {
+    return this.mode === 'endless' ? ENDLESS.respawnDelay : RESPAWN_DELAY;
+  }
+
+  /** Seconds dead before the optional "Hồi sinh ngay" button is allowed. */
+  get respawnEarly(): number {
+    return this.mode === 'endless' ? ENDLESS.respawnEarly : RESPAWN_EARLY;
+  }
+
+  /** Post-respawn invulnerability window. */
+  get spawnInvuln(): number {
+    return this.mode === 'endless' ? ENDLESS.spawnInvuln : SPAWN_INVULN;
+  }
+
   constructor(config: SimConfig) {
     this.settings = config.settings;
     this.mode = config.settings.mode;
-    this.duration = config.settings.durationSec;
+    this.duration = this.mode === 'endless' ? ENDLESS.durationSec : config.settings.durationSec;
     this.seed = config.seed ?? 1;
     this.rng = mulberry32(this.seed);
     this.tuning = BOT_TUNING[config.settings.botDifficulty];
@@ -229,7 +256,7 @@ export class GameSim implements BotWorld {
     if (this.stage !== 'playing' && this.stage !== 'sudden-death') return false;
     const p = this.players.get(id);
     if (!p || p.alive || p.eliminated) return false;
-    if (p.deadFor < RESPAWN_EARLY) return false;
+    if (p.deadFor < this.respawnEarly) return false;
     this.respawnPlayer(p);
     return true;
   }
@@ -321,6 +348,36 @@ export class GameSim implements BotWorld {
     return n;
   }
 
+  /** Dev/test helper (host-side only): force-kill a fighter without kill credit. */
+  debugKill(id: string): boolean {
+    if (this.stage !== 'playing' && this.stage !== 'sudden-death') return false;
+    const p = this.players.get(id);
+    if (!p || !p.alive || p.eliminated) return false;
+    this.killPlayer(p, null);
+    return true;
+  }
+
+  /**
+   * Dev/test helper (host-side only): move the clock so `timeLeft` becomes `sec`.
+   * Used for short endless smoke tests without waiting 30 real minutes.
+   */
+  debugSetTimeLeft(sec: number): boolean {
+    const target = Number(sec);
+    if (!Number.isFinite(target)) return false;
+    if (this.stage === 'playing') {
+      this.elapsed = Math.max(0, this.duration - clamp(target, 0, this.duration));
+      this.timeLeft = Math.max(0, Math.min(target, this.duration));
+      return true;
+    }
+    if (this.stage === 'sudden-death') {
+      const left = clamp(target, 0, SUDDEN_DEATH_DURATION);
+      this.suddenElapsed = Math.max(0, SUDDEN_DEATH_DURATION - left);
+      this.suddenLeft = Math.max(0, left);
+      return true;
+    }
+    return false;
+  }
+
   // ── Fixed step ──────────────────────────────────────────────────────────────
   step(dt: number): void {
     this.tick++;
@@ -343,6 +400,11 @@ export class GameSim implements BotWorld {
     if (this.stage === 'playing') {
       this.timeLeft = Math.max(0, this.duration - this.elapsed);
       if (this.timeLeft <= 0) {
+        if (this.mode === 'endless') {
+          // Hết 30 phút: khoá toàn bộ trận ngay tại đây (không sudden death, không spawn thêm).
+          this.finish();
+          return;
+        }
         this.stage = 'sudden-death';
         this.suddenElapsed = 0;
         this.suddenLeft = SUDDEN_DEATH_DURATION;
@@ -360,7 +422,7 @@ export class GameSim implements BotWorld {
       if (p.eliminated) continue;
       if (!p.alive) {
         p.deadFor += dt;
-        if (p.deadFor >= RESPAWN_DELAY) this.respawnPlayer(p);
+        if (p.deadFor >= this.respawnDelay) this.respawnPlayer(p);
         continue;
       }
       if (p.bot) {
@@ -790,11 +852,14 @@ export class GameSim implements BotWorld {
     cancelAttack(victim);
 
     // 25% XP penalty on death; tier and max HP are reconciled with the new XP.
-    victim.xp = Math.floor(victim.xp * DEATH_XP_RETENTION);
-    victim.tier = tierFromXp(victim.xp).tier;
-    victim.maxHp = getTierBalance(victim.tier).maxHp;
-    victim.maxExp = maxExpForTier(victim.tier);
-    victim.score = computeScore(victim.kills, victim.xp);
+    // Endless giữ nguyên cấp tiến hóa + XP tích lũy khi ngã xuống.
+    if (this.mode !== 'endless') {
+      victim.xp = Math.floor(victim.xp * DEATH_XP_RETENTION);
+      victim.tier = tierFromXp(victim.xp).tier;
+      victim.maxHp = getTierBalance(victim.tier).maxHp;
+      victim.maxExp = maxExpForTier(victim.tier);
+      victim.score = computeScore(victim.kills, victim.xp);
+    }
 
     if (this.mode === 'survival') {
       victim.lives = Math.max(0, victim.lives - 1);
@@ -831,21 +896,30 @@ export class GameSim implements BotWorld {
 
   private respawnPlayer(p: SimPlayer): void {
     const bal = getTierBalance(p.tier);
-    const pos = this.findSpawn(bal.radius * BODY_RADIUS_FACTOR, p.id);
-    resetForRespawn(p, pos.x, pos.y, SPAWN_INVULN);
+    const radius = bal.radius * BODY_RADIUS_FACTOR;
+    const pos = this.mode === 'endless'
+      ? this.findEndlessSpawn(radius, p.id)
+      : this.findSpawn(radius, p.id);
+    resetForRespawn(p, pos.x, pos.y, this.spawnInvuln);
     p.hp = p.maxHp;
     p.deadFor = 0;
     p.hitFlash = 0;
+    p.respawns++;
     if (p.botBrain) resetBotBrain(p.botBrain);
     this.emit({
       e: 'respawn', id: p.id, x: round1(p.x), y: round1(p.y), tier: p.tier,
       color: p.color, aura: p.aura,
     });
-    this.emit({ e: 'shock', x: round1(p.x), y: round1(p.y), radius: 86, color: p.aura, kind: 'spawn' });
+    this.emit({
+      e: 'shock', x: round1(p.x), y: round1(p.y), radius: this.mode === 'endless' ? 132 : 86,
+      color: p.aura, kind: 'spawn',
+    });
   }
 
   private checkEnd(): void {
     if (this.stage === 'ended') return;
+    // Endless chỉ kết thúc khi đồng hồ 30 phút về 0 (xử lý trong step()).
+    if (this.mode === 'endless') return;
     if (this.mode === 'survival' && this.players.size > 1) {
       let remaining = 0;
       for (const p of this.players.values()) if (!p.eliminated) remaining++;
@@ -876,12 +950,14 @@ export class GameSim implements BotWorld {
     this.stage = 'ended';
     this.timeLeft = 0;
     this.suddenLeft = 0;
+    this.pendingInputs.clear();
     this.results = buildResults(this.players.values());
     for (const p of this.players.values()) {
       cancelAttack(p);
       p.dashTime = 0;
       p.kx = 0;
       p.ky = 0;
+      p.moving = false;
       p.sprinting = false;
     }
   }
@@ -1178,12 +1254,14 @@ export class GameSim implements BotWorld {
   }
 
   private seedInitialPickups(): void {
-    const xpSeed = Math.min(30, ORB_AMBIENT_TARGET);
+    const endless = this.mode === 'endless';
+    const xpSeed = Math.min(endless ? 60 : 30, ORB_AMBIENT_TARGET);
     for (let i = 0; i < xpSeed; i++) {
       const pos = this.randomPickupPos(0.92);
       if (pos) this.spawnPickup('xp', pos.x, pos.y, randInt(this.rng, ORB_XP_MIN, ORB_XP_MAX));
     }
-    for (let i = 0; i < ITEM_INITIAL_SPAWN; i++) this.spawnRandomItem(0.86);
+    const itemSeed = endless ? ENDLESS.itemInitial : ITEM_INITIAL_SPAWN;
+    for (let i = 0; i < itemSeed; i++) this.spawnRandomItem(0.86);
   }
 
   private randomPickupPos(factor: number): { x: number; y: number } | null {
@@ -1216,11 +1294,15 @@ export class GameSim implements BotWorld {
     }
 
     const sudden = this.stage === 'sudden-death';
+    const endless = this.mode === 'endless';
 
     // Ambient XP orbs: plentiful, glowing and scattered across the whole arena.
+    // Endless có mật độ orb/buff dày hơn map thường.
     const xpCount = this.itemAlive[ITEM_INDEX.xp] ?? 0;
-    const xpTarget = sudden ? ORB_SUDDEN_TARGET : ORB_AMBIENT_TARGET;
-    const xpInterval = sudden ? ORB_SUDDEN_SPAWN_INTERVAL : ORB_AMBIENT_SPAWN_INTERVAL;
+    const xpTarget = sudden ? ORB_SUDDEN_TARGET : endless ? ENDLESS.orbTarget : ORB_AMBIENT_TARGET;
+    const xpInterval = sudden
+      ? ORB_SUDDEN_SPAWN_INTERVAL
+      : endless ? ENDLESS.orbInterval : ORB_AMBIENT_SPAWN_INTERVAL;
     this.xpSpawnTimer += dt;
     if (this.debugPickupsOff) {
       // Test mode: skip ambient spawns; aging, magnet pull and collection below still run.
@@ -1235,10 +1317,12 @@ export class GameSim implements BotWorld {
     }
 
     // Random special items (weighted by rarity, respecting maxAlive + respawn cooldowns).
+    const itemInterval = endless ? ENDLESS.itemInterval : ITEM_SPAWN_INTERVAL;
+    const itemTarget = endless ? ENDLESS.itemTarget : ITEM_AMBIENT_TARGET;
     this.itemSpawnTimer += dt;
-    if (!this.debugPickupsOff && this.itemSpawnTimer >= ITEM_SPAWN_INTERVAL) {
+    if (!this.debugPickupsOff && this.itemSpawnTimer >= itemInterval) {
       this.itemSpawnTimer = 0;
-      if (this.nonXpAlive() < ITEM_AMBIENT_TARGET) this.spawnRandomItem(0.86);
+      if (this.nonXpAlive() < itemTarget) this.spawnRandomItem(0.86);
     }
 
     const removed = this.removedScratch;
@@ -1501,6 +1585,42 @@ export class GameSim implements BotWorld {
     return { x: Math.cos(ang) * r, y: Math.sin(ang) * r };
   }
 
+  /**
+   * Endless respawn: chọn điểm an toàn trong vòng trung tâm, ưu tiên xa mọi địch
+   * đang sống (xa nhất trong 28 ứng viên; đủ xa thì nhận ngay). Không cấp phát
+   * mảng, chỉ 1 object kết quả mỗi lần hồi sinh.
+   */
+  private findEndlessSpawn(radius: number, ignoreId?: string): { x: number; y: number } {
+    const maxR = Math.max(radius + 90, Math.min(ENDLESS.safeRadius, ARENA_RADIUS - 165));
+    const minR = Math.min(radius + 70, maxR * 0.4);
+    let bestX = 0;
+    let bestY = 0;
+    let bestDist = -1;
+    for (let i = 0; i < 28; i++) {
+      const ang = this.rng() * TAU;
+      const r = minR + Math.sqrt(this.rng()) * (maxR - minR);
+      const x = Math.cos(ang) * r;
+      const y = Math.sin(ang) * r;
+      if (pylonClearance(x, y, radius) < 22) continue;
+      let nearest = Infinity;
+      for (const o of this.players.values()) {
+        if (o.id === ignoreId || !o.alive || o.eliminated) continue;
+        const d = Math.sqrt(dist2(x, y, o.x, o.y));
+        if (d < nearest) nearest = d;
+      }
+      if (nearest > bestDist) {
+        bestDist = nearest;
+        bestX = x;
+        bestY = y;
+      }
+      if (nearest >= ENDLESS.safeEnemyDistance) return { x, y };
+    }
+    if (bestDist >= 0) return { x: bestX, y: bestY };
+    const ang = (this.players.size + 1) * 2.399963 + this.rng() * 0.5;
+    const r = Math.min(maxR, Math.max(minR, 260));
+    return { x: Math.cos(ang) * r, y: Math.sin(ang) * r };
+  }
+
   // ── Snapshot ────────────────────────────────────────────────────────────────
   buildSnapshot(events: GameEvent[] = []): Snapshot {
     const players: PlayerSnapshot[] = [];
@@ -1509,7 +1629,7 @@ export class GameSim implements BotWorld {
       if (p.attackPhase !== 'idle' && p.attackDur > 0) {
         atkProg = 1 - clamp(p.attackTimer / p.attackDur, 0, 1);
       }
-      const respawnIn = !p.alive && !p.eliminated ? Math.max(0, RESPAWN_DELAY - p.deadFor) : 0;
+      const respawnIn = !p.alive && !p.eliminated ? Math.max(0, this.respawnDelay - p.deadFor) : 0;
       const buffs: Partial<Record<BuffKind, number>> = {};
       for (const k of BUFF_KINDS) {
         const v = p.buffs[k];
@@ -1573,6 +1693,7 @@ export class GameSim implements BotWorld {
       tick: this.tick,
       stage: this.stage,
       mode: this.mode,
+      map: this.arenaMap,
       timeLeft: round2(this.timeLeft),
       duration: this.duration,
       elapsed: round2(this.elapsed),

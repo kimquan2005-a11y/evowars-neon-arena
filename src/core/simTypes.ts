@@ -75,6 +75,8 @@ export interface SimPlayer {
   lives: number;
   kills: number;
   deaths: number;
+  /** Số lần hồi sinh thành công (mọi chế độ; endless: ngã xuống là có). */
+  respawns: number;
   combo: number;
   comboTimer: number;
   bestCombo: number;

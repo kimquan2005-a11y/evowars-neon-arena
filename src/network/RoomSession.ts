@@ -24,6 +24,8 @@ export interface SessionHandlers {
   onNotice?: (message: string, kind: 'info' | 'warn' | 'success') => void;
   onError?: (code: string, message: string) => void;
   onHostLeft?: (reason: string) => void;
+  /** Host chủ động đóng phòng (VD hết giờ Đấu Trường Vô Tận); phiên đã được dọn sạch. */
+  onRoomClosed?: (reason: string) => void;
   onStatus?: (status: ConnectionStatus) => void;
   onLatency?: (rttMs: number) => void;
 }
@@ -91,6 +93,8 @@ export class RoomSession {
   private handlersBound = false;
   private left = false;
   private lostHost = false;
+  private closedByHost = false;
+  private closeTeardownTimer: number | null = null;
   private everWelcomed = false;
   private pendingWelcome: WelcomeWaiter | null = null;
 
@@ -432,6 +436,9 @@ export class RoomSession {
       case 'hostLeft':
         this.handleHostLeft(msg.reason ?? 'Chủ phòng đã rời phòng.');
         break;
+      case 'roomClosed':
+        this.handleRoomClosed(msg.reason ?? 'Phòng đã đóng.');
+        break;
     }
   }
 
@@ -497,6 +504,38 @@ export class RoomSession {
     this.handlers.onHostLeft?.(reason);
   }
 
+  /**
+   * Phòng đóng chủ động từ host (hết giờ Đấu Trường Vô Tận): dừng mọi timer,
+   * gửi/giải phóng adapter rồi báo UI về menu chính. Host P2P chờ ~220ms để gói
+   * `roomClosed` kịp bay tới các peer trước khi đóng DataConnection.
+   */
+  private handleRoomClosed(reason: string): void {
+    if (this.closedByHost || this.left) return;
+    this.closedByHost = true;
+    this.left = true;
+    this.lostHost = true;
+    this.stopTimers();
+    this.authority = null;
+    const adapter = this.adapter;
+    const finish = (): void => {
+      this.closeTeardownTimer = null;
+      this.unbindAdapter();
+      if (this.adapter === adapter) this.adapter = null;
+      if (adapter) {
+        try { void adapter.leaveRoom().catch(() => { /* ignore */ }); } catch { /* ignore */ }
+        try { adapter.destroy(); } catch { /* ignore */ }
+      }
+      const h = this.handlers;
+      this.handlers = {};
+      h.onRoomClosed?.(reason);
+    };
+    if (this.mode === 'p2p-host' && adapter) {
+      this.closeTeardownTimer = window.setTimeout(finish, 220);
+    } else {
+      finish();
+    }
+  }
+
   // ── Public host actions ─────────────────────────────────────────────────────
   setReady(ready: boolean): void {
     this.emitC2H({ t: 'ready', v: PROTOCOL_VERSION, seq: this.nextSeq(), ready });
@@ -554,6 +593,16 @@ export class RoomSession {
     return this.hostAuthority?.debugSpawnPickup(this.localPeerId, kind, offset) ?? false;
   }
 
+  /** Dev/test helper (host only): force-kill a fighter (local or remote id). */
+  debugKill(clientId?: string): boolean {
+    return this.hostAuthority?.debugKill(clientId ?? this.localPeerId) ?? false;
+  }
+
+  /** Dev/test helper (host only): jump the match clock so `timeLeft` = sec. */
+  debugSetTimeLeft(sec: number): boolean {
+    return this.hostAuthority?.debugSetTimeLeft(sec) ?? false;
+  }
+
   /** Store the newest input frame; it is sent at INPUT_SEND_HZ while a match is live. */
   setInput(frame: LocalInputFrame): void {
     this.inputBuf.moveX = frame.moveX;
@@ -579,7 +628,13 @@ export class RoomSession {
 
   // ── Teardown ────────────────────────────────────────────────────────────────
   async leave(): Promise<void> {
-    if (this.left) return;
+    if (this.left) {
+      if (this.closeTeardownTimer !== null) {
+        window.clearTimeout(this.closeTeardownTimer);
+        this.closeTeardownTimer = null;
+      }
+      return;
+    }
     this.left = true;
     this.stopTimers();
     const adapter = this.adapter;

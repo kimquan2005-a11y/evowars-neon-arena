@@ -1,3 +1,4 @@
+import { MAX_TIER } from '../shared/balance';
 import type { EvolutionTier } from '../shared/evolution';
 import { INK, WHITE, darken, lighten, mixHex, withAlpha } from './palette';
 import { TAU } from './RenderUtils';
@@ -31,19 +32,39 @@ export interface Look {
   hr: number;
 }
 
+/** Normalized 0..1 evolution progress across all 30 tiers. */
+export function tierProgress(tier: number): number {
+  return Math.max(0, Math.min(1, tier / Math.max(1, MAX_TIER)));
+}
+
 /**
  * Purely visual progressive grandeur boost applied on top of `evolution.scale`
  * so each tier up feels noticeably bigger and more imposing (collision hitboxes stay untouched).
  */
 export function tierVisualBoost(tier: number): number {
-  const t = Math.max(0, Math.min(11, Math.floor(tier)));
-  return 1 + t * 0.018;
+  return 1 + tierProgress(tier) * 0.24;
 }
 
-/** Subtle weapon grandeur multiplier that grows smoothly from tier 1 → tier 12. */
+/** Subtle weapon grandeur multiplier that grows smoothly from tier 1 → tier 30. */
 export function tierWeaponBoost(tier: number): number {
-  const t = Math.max(0, Math.min(11, Math.floor(tier)));
-  return 0.94 + t * 0.022;
+  return 0.92 + tierProgress(tier) * 0.36;
+}
+
+/** Luminous cel-shaded anime skin palette subtly harmonized to the active character theme. */
+export function animeSkinPalette(primary: string, secondary: string): {
+  base: string;
+  mid: string;
+  shadow: string;
+  blush: string;
+  specular: string;
+} {
+  return {
+    base: mixHex('#fff1ea', lighten(primary, 0.8), 0.1),
+    mid: mixHex('#f8dcd2', primary, 0.08),
+    shadow: mixHex('#dfafba', secondary, 0.18),
+    blush: '#ff8da6',
+    specular: '#ffffff',
+  };
 }
 
 /** Harmonious colored dark lineart instead of harsh thick pure-black cartoon ink. */

@@ -1,5 +1,5 @@
 import {
-  EXP_CONFIG, KILL_TARGET, COMBO_WINDOW, RESPAWN_EARLY, RESPAWN_XP_PENALTY, MAX_TIER,
+  ENDLESS, EXP_CONFIG, KILL_TARGET, COMBO_WINDOW, RESPAWN_EARLY, RESPAWN_XP_PENALTY, MAX_TIER,
   tierFromXp, getTierBalance,
 } from '../shared/balance';
 import { formatTime, MODE_LABELS } from '../shared/constants';
@@ -213,7 +213,7 @@ export class Hud {
     // ── Center block ──────────────────────────────────────────────────────────
     this.centerEl = el('section', 'hud-center');
     this.stagePill = el('div', 'hud-stage-pill', 'SẴN SÀNG');
-    this.timerEl = el('div', 'hud-timer', '0:00');
+    this.timerEl = el('div', 'hud-timer', '00:00');
     const scoreRow = el('div', 'hud-score-row');
     this.killWrap = el('div', 'hud-kill');
     this.killWrap.appendChild(el('span', 'hud-mini-label', 'KILL'));
@@ -485,7 +485,7 @@ export class Hud {
       stageText = 'CHUẨN BỊ';
       timerText = formatTime(snap.duration);
     } else if (snap.stage === 'playing') {
-      stageText = snap.mode === 'survival' ? MODE_LABELS.survival.label.toUpperCase() : MODE_LABELS.deathmatch.label.toUpperCase();
+      stageText = MODE_LABELS[snap.mode].label.toUpperCase();
       timerText = formatTime(snap.timeLeft);
     } else if (snap.stage === 'sudden-death') {
       stageText = 'SUDDEN DEATH';
@@ -494,7 +494,7 @@ export class Hud {
     } else {
       stageText = 'KẾT THÚC';
       stageClass += ' ended';
-      timerText = '0:00';
+      timerText = formatTime(0);
     }
     if (stageText !== this.tStage) {
       this.tStage = stageText;
@@ -505,7 +505,9 @@ export class Hud {
       this.tTimer = timerText;
       this.timerEl.textContent = timerText;
     }
-    this.timerEl.classList.toggle('danger', snap.stage === 'sudden-death');
+    const timerDanger = snap.stage === 'sudden-death'
+      || (snap.mode === 'endless' && snap.stage === 'playing' && snap.timeLeft <= ENDLESS.dangerSec);
+    this.timerEl.classList.toggle('danger', timerDanger);
 
     // Left panel from local player.
     if (local) {
@@ -591,9 +593,11 @@ export class Hud {
         this.tKills = killText;
         this.killsEl.textContent = killText;
       }
-      const goal = snap.mode === 'survival'
-        ? `Mạng: ${Math.max(0, local.lives)} · Sinh tồn`
-        : `Mục tiêu: ${KILL_TARGET} kill`;
+      const goal = snap.mode === 'endless'
+        ? (snap.stage === 'ended' ? 'Hết giờ · Đang tổng kết' : 'Hồi sinh vô hạn · Giữ cấp & XP')
+        : snap.mode === 'survival'
+          ? `Mạng: ${Math.max(0, local.lives)} · Sinh tồn`
+          : `Mục tiêu: ${KILL_TARGET} kill`;
       if (goal !== this.tGoal) {
         this.tGoal = goal;
         this.goalEl.textContent = goal;
@@ -643,8 +647,9 @@ export class Hud {
     }
     this.deathShown = true;
     show(this.deathEl, true);
-    this.deathEl.classList.toggle('eliminated', local.eliminated);
-    if (local.eliminated) {
+    const endless = snap.mode === 'endless';
+    this.deathEl.classList.toggle('eliminated', local.eliminated && !endless);
+    if (local.eliminated && !endless) {
       this.deathKicker.textContent = 'HÀNH TRÌNH KẾT THÚC';
       this.deathTitle.textContent = 'BẠN ĐÃ BỊ LOẠI';
       this.deathKiller.textContent = this.lastKiller ? `Bị hạ bởi ${this.lastKiller}` : '';
@@ -654,18 +659,20 @@ export class Hud {
       return;
     }
     show(this.respawnBtn, true);
-    this.deathKicker.textContent = 'HỒN PHIÊU BẤT DIỆT';
-    this.deathTitle.textContent = 'BẠN ĐÃ BỊ HẠ GỤC';
+    this.deathKicker.textContent = endless ? 'TRỞ LẠI ĐẤU TRƯỜNG' : 'HỒN PHIÊU BẤT DIỆT';
+    this.deathTitle.textContent = endless ? 'ĐÃ GỤC NGÃ' : 'BẠN ĐÃ BỊ HẠ GỤC';
     this.deathKiller.textContent = this.lastKiller ? `Bị hạ bởi ${this.lastKiller}` : '';
     show(this.deathKiller, this.lastKiller !== null);
     show(this.deathNote, true);
-    this.deathNote.textContent = `Mất ${Math.round(RESPAWN_XP_PENALTY * 100)}% XP tích lũy khi hồi sinh`;
+    this.deathNote.textContent = endless
+      ? `Không mất XP hay cấp tiến hóa · Hồi sinh an toàn sau ${ENDLESS.respawnDelay.toFixed(1)}s · Bất tử ${ENDLESS.spawnInvuln.toFixed(1)}s`
+      : `Mất ${Math.round(RESPAWN_XP_PENALTY * 100)}% XP tích lũy khi hồi sinh`;
     const countText = `Hồi sinh sau ${Math.max(0, local.respawnIn).toFixed(1)}s`;
     if (countText !== this.tDeathCount) {
       this.tDeathCount = countText;
       this.deathCount.textContent = countText;
     }
-    const ready = local.deadFor >= RESPAWN_EARLY || local.respawnIn <= 0.01;
+    const ready = local.deadFor >= (endless ? ENDLESS.respawnEarly : RESPAWN_EARLY) || local.respawnIn <= 0.01;
     if (ready !== this.respawnReady) {
       this.respawnReady = ready;
       this.respawnBtn.disabled = !ready;

@@ -7,7 +7,8 @@
 
 Game web 2D top-down multiplayer lấy cảm hứng từ **EvoWars.io**:
 
-- Người chơi điều khiển một sinh linh trong đấu trường, chém quái/đối thủ để lấy XP, **tiến hóa qua 12 cấp** với ngoại hình và sức mạnh thay đổi rõ rệt.
+- Người chơi điều khiển một sinh linh trong đấu trường, chém quái/đối thủ để lấy XP, **tiến hóa qua 30 cấp** (Neon Sprite → Neon Sovereign; nguồn sự thật `EVOLUTIONS` trong `src/shared/evolution.ts`) với ngoại hình và sức mạnh thay đổi rõ rệt.
+- 3 chế độ trong lobby: **Tử Chiến** (`deathmatch`), **Sinh Tồn** (`survival`) và **Đấu Trường Vô Tận 30 Phút** (`endless`, map riêng `ArenaMap = 'endless'`, khóa 30:00, hồi sinh vô hạn 2 s giữ cấp/XP, hết giờ tổng kết rồi tự đóng phòng).
 - Chơi **online real-time** qua WebRTC P2P (mặc định, không cần backend), hoặc qua Node Socket.io server tùy chọn.
 - Deploy tĩnh lên **GitHub Pages** (bắt buộc `base: './'`, không dùng absolute asset path).
 - Chơi tốt trên **PC** (WASD + chuột + Space) và **mobile** (virtual joystick + nút chém/dash).
@@ -83,7 +84,7 @@ export interface NetworkAdapter {
 │   │   ├── Player.ts            # thực thể người chơi
 │   │   ├── Bot.ts               # AI bot (cùng pipeline input với người)
 │   │   ├── Combat.ts            # hit detection, damage, kill, combo
-│   │   ├── Evolution.ts         # logic 12 cấp tiến hóa
+│   │   ├── Evolution.ts         # logic tiến hóa 30 cấp
 │   │   ├── Match.ts             # vòng đời trận, leaderboard, respawn
 │   │   └── Input.ts             # InputState chuẩn hóa (PC + mobile + bot)
 │   ├── render/                  # Canvas 2D procedural
@@ -111,7 +112,7 @@ export interface NetworkAdapter {
 │   │   └── screens/             # TitleScreen, ResultScreen, ...
 │   ├── audio/                   # Web Audio procedural SFX + nhạc nền nhẹ
 │   └── shared/                  # dùng chung mọi lớp, không DOM
-│       ├── balance.ts           # bảng 12 cấp, hằng số combat, bot, trận
+│       ├── balance.ts           # bảng 30 cấp (suy từ EVOLUTIONS), ENDLESS, hằng số combat, bot, trận
 │       ├── types.ts             # PlayerState, Snapshot, InputFrame, ...
 │       ├── constants.ts         # tick rate, tốc độ gửi, giới hạn particle
 │       └── rng.ts               # seeded PRNG cho procedural art
@@ -151,7 +152,7 @@ export interface NetworkAdapter {
   - **Particle** có pool và ngân sách (xem §6): lửa, tàn, máu neon, orb hút về người chơi.
   - **Slash arc**: vệt chém hình cung có lõi trắng → neon → mờ dần, kèm spark tại điểm trúng.
   - **Afterimage dash**: 3–5 bản sao mờ dần theo hướng dash, có viền neon.
-  - **12 cấp tiến hóa procedural**: silhouette, kích thước, giáp, vũ khí, rune, hào quang, số lượng chi tiết đều tăng theo cấp (xem skill `game-art-2d`). Không dùng 12 ảnh PNG khác nhau — vẽ bằng hàm có tham số `tier`.
+  - **30 cấp tiến hóa procedural**: silhouette, kích thước, giáp, vũ khí, rune, hào quang, số lượng chi tiết đều tăng theo cấp (xem skill `game-art-2d`). Không dùng 30 ảnh PNG khác nhau — vẽ bằng hàm có tham số `tier`. Map endless có bộ màu/nền riêng (`paintEndlessFloor` trong `Arena.ts`).
 - Mọi vẽ nhân vật phải có **hit flash** (trắng hóa ngắn khi trúng đòn) và **death burst** (tan thành hạt neon).
 - Layer vẽ chuẩn: `ground aura → shadow → thân → giáp → vũ khí → rune/emissive → outline neon → VFX (slash/particle)`.
 - Chữ trong game dùng font hệ thống có hỗ trợ tiếng Việt đầy đủ; HUD không dùng font thiếu dấu.
@@ -161,11 +162,11 @@ export interface NetworkAdapter {
 - **PC**: `WASD` (hoặc phím mũi tên) di chuyển, **chuột** hướng + click (hoặc giữ) để chém, **Space** dash. `Esc` mở/đóng menu (pause ở solo).
 - **Mobile**: **virtual joystick** bên trái (Pointer Events, đa điểm), nút **Chém** lớn bên phải, nút **Dash** nhỏ hơn; tự hiện khi phát hiện cảm ứng hoặc màn hình nhỏ.
 - **Chỉ số HUD**: HP (thanh máu), XP (thanh kinh nghiệm tới cấp kế), Kill, Combo (chuỗi hạ gục trong cửa sổ thời gian), Leaderboard (top người chơi + bot).
-- **12 cấp tiến hóa**: mỗi cấp tăng HP, damage, speed, range, giảm cooldown dash, đổi ngoại hình procedural. Nguồn XP: hạ đối thủ/bot, ăn XP orb.
+- **30 cấp tiến hóa**: mỗi cấp tăng HP, damage, speed, range, giảm cooldown dash, đổi ngoại hình procedural. Nguồn XP: hạ đối thủ/bot, ăn XP orb.
 - **AI Bot**: lấp đầy phòng và chơi solo; bot đi qua **cùng pipeline `InputFrame`** như người chơi (host mô phỏng). Có trạng thái Farm / Săn / Tấn công / Bỏ chạy / Né.
-- **Phòng & Lobby**: tạo phòng → nhận **mã phòng 5 ký tự** (A–Z trừ I, O; 2–9, bỏ ký tự dễ nhầm); người khác nhập mã để vào. Lobby hiển thị danh sách người chơi, trạng thái sẵn sàng, chọn chế độ (solo + bot / online), nút bắt đầu (host).
-- **Vòng đời trận**: `LOBBY → COUNTDOWN → PLAYING → SUDDEN_DEATH (thu hẹp đấu trường) → RESULTS → LOBBY`.
-- Thua thì respawn sau 3 giây (giữ % XP theo bảng cân bằng), không kết thúc ngay trừ khi hết giờ/sudden death.
+- **Phòng & Lobby**: tạo phòng → nhận **mã phòng 5 ký tự** (A–Z trừ I, O; 2–9, bỏ ký tự dễ nhầm); người khác nhập mã để vào. Lobby hiển thị danh sách người chơi, trạng thái sẵn sàng, chọn chế độ (Tử Chiến / Sinh Tồn / Vô Tận 30 Phút) + số bot + độ khó + thời lượng (endless khóa 30:00), nút bắt đầu (host).
+- **Vòng đời trận**: `LOBBY → COUNTDOWN → PLAYING → SUDDEN_DEATH (thu hẹp đấu trường) → RESULTS → LOBBY`. Chế độ endless: `LOBBY → COUNTDOWN → PLAYING (30:00, hồi sinh vô hạn 2 s) → RESULTS (6 s) → ROOM CLOSED` (`roomClosed` → mọi người về menu, thông báo “Phòng đã đóng do hết 30 phút”).
+- Chế độ thường: thua thì respawn sau 3 giây (mất 25% XP tích luỹ theo bảng cân bằng), không kết thúc ngay trừ khi hết giờ/sudden death. Endless: hồi sinh an toàn gần tâm sau 2 s (hoặc bấm **Hồi sinh ngay**), đầy HP, bất tử 1.5 s, **giữ nguyên cấp & XP**; bot cũng hồi sinh 2 s; đồng hồ `MM:SS` host-authoritative, đỏ nhấp nháy ≤ 60 s; hết giờ khóa chiến đấu và hiện tổng kết (hạng, kill, cấp, hồi sinh, thời gian, điểm).
 
 ## 5. Lệnh bắt buộc
 
@@ -208,7 +209,7 @@ npm run typecheck # tsc --noEmit
 | Bước | Tên | Đầu ra kiểm chứng được |
 | --- | --- | --- |
 | 1 | **Nền tảng & game loop** | Canvas fullscreen, fixed timestep, camera, đấu trường có biên, input PC (WASD + chuột + Space), nhân vật di chuyển + dash cơ bản |
-| 2 | **Nhân vật, vũ khí & 12 cấp tiến hóa** | `drawPlayer` procedural theo tier, slash arc, afterimage, palette Dark Neon Fantasy, 12 cấp đổi ngoại hình |
+| 2 | **Nhân vật, vũ khí & 30 cấp tiến hóa** | `drawPlayer` procedural theo tier, slash arc, afterimage, palette Dark Neon Fantasy, 30 cấp đổi ngoại hình |
 | 3 | **Combat, VFX, AI Bot & cân bằng** | HP/damage/XP/kill/combo, particle pool, XP orb, bot AI, leaderboard, vòng đời trận solo + bot |
 | 4 | **Mạng P2P Host-Authoritative** | `NetworkAdapter` + `PeerJsAdapter`, protocol, host session mô phỏng, client gửi input + nhận snapshot, interpolation |
 | 5 | **Phòng, Lobby, reconnect & chống hack** | Mã phòng 5 ký tự, lobby UI, ready/start, reconnect, host validate input, đồng bộ 2 peer thật |
@@ -226,5 +227,5 @@ npm run typecheck # tsc --noEmit
 
 - `.opencode/skills/game-art-2d/SKILL.md` — vẽ procedural Dark Neon Fantasy, palette, layer, VFX.
 - `.opencode/skills/game-networking/SKILL.md` — WebRTC P2P host-authoritative, room code, lobby, interpolation, chống hack.
-- `.opencode/skills/game-balance/SKILL.md` — bảng 12 cấp tiến hóa, AI bot, vòng đời trận.
+- `.opencode/skills/game-balance/SKILL.md` — bảng 30 cấp tiến hóa (ghi chú lịch sử 12 cấp), AI bot, vòng đời trận, ENDLESS.
 - `.opencode/skills/mobile-ux/SKILL.md` — virtual joystick, nút cảm ứng, HUD responsive, hiệu năng mobile.

@@ -1,5 +1,5 @@
 import { mulberry32 } from '../shared/rng';
-import { BASE_RADIUS, getEvolution } from '../shared/evolution';
+import { BASE_RADIUS, EVOLUTIONS, getEvolution } from '../shared/evolution';
 import type { AttackPhase, PickupKind } from '../shared/types';
 import {
   ABYSS, CYAN, DEEP, EMBER, GOLD, ICE, INK, MAGENTA, NIGHT, STONE, STONE_DARK, STONE_LIGHT,
@@ -114,7 +114,7 @@ export class MenuBackdrop {
   private reduced = false;
   private accent = CYAN;
   private aura = CYAN;
-  private featuredTier = 11; // Default showcase: colossal Tier 12 Neon God!
+  private featuredTier = EVOLUTIONS.length - 1; // Default showcase: colossal Tier 30 Neon Sovereign!
   private readonly fighters: ShowcaseFighter[];
   private readonly embers: Ember[] = [];
   private floorCanvas: HTMLCanvasElement | null = null;
@@ -146,11 +146,11 @@ export class MenuBackdrop {
     }
 
     this.fighters = [
-      // Left: Cấp 1 Imp (beginnings)
+      // Left: Cấp 1 Neon Sprite (beginnings)
       makeFighter(0, -242, 128, -Math.PI / 2 + 0.34, CYAN, CYAN, 3.3, 1.0),
-      // Right: Cấp 8 Holy Knight (ascension)
-      makeFighter(7, 232, 122, -Math.PI / 2 - 0.3, GOLD, GOLD, 2.9, 2.1),
-      // Center: Featured champion (defaults to Cấp 12 Neon God; click any tier in strip!)
+      // Right: Cấp 15 Holy Paladin (ascension)
+      makeFighter(Math.min(14, EVOLUTIONS.length - 1), 232, 122, -Math.PI / 2 - 0.3, GOLD, GOLD, 2.9, 2.1),
+      // Center: Featured champion (defaults to Cấp 30 Neon Sovereign; click any tier in strip!)
       makeFighter(this.featuredTier, -8, 38, -Math.PI / 2 + 0.04, this.accent, this.aura, 3.6, 0.5),
     ];
   }
@@ -165,14 +165,15 @@ export class MenuBackdrop {
 
   /** Switch the centerpiece showcase hero (triggers a dramatic brief evolve flash). */
   setFeaturedTier(tier: number): void {
-    const next = Math.max(0, Math.min(11, Math.floor(tier)));
+    const maxTier = Math.max(1, EVOLUTIONS.length - 1);
+    const next = Math.max(0, Math.min(maxTier, Math.floor(tier)));
     if (next === this.featuredTier) return;
     this.featuredTier = next;
     const hero = this.fighters[2]!;
     hero.visual.tier = next;
     hero.visual.evolveDur = 0.72;
     hero.visual.evolveT = 0.72;
-    hero.visual.evolvePower = Math.min(1, next / 11);
+    hero.visual.evolvePower = Math.min(1, next / maxTier);
   }
 
   refreshTheme(): void {
@@ -671,14 +672,14 @@ export class MenuBackdrop {
         if (idx === 2 && (v.evolveT ?? 0) > 0) {
           v.evolveT = Math.max(0, (v.evolveT ?? 0) - dt);
         }
-        const ph = swing(time, f.period, f.offset);
-        const s = idx === 0 ? 0.9 : idx === 1 ? 0.68 : 0.78;
-        const pedY = idx === 0 ? 206 : idx === 1 ? 206 : 174;
         const evoForY = getEvolution(v.tier);
         const rWorld = BASE_RADIUS * evoForY.scale * CHARACTER_RENDER_SCALE * tierVisualBoost(v.tier);
+        const ph = swing(time, f.period, f.offset);
+        const s = idx === 0 ? 0.92 : idx === 1 ? 0.62 : Math.max(0.72, 1.15 - (rWorld - 44) * 0.0041);
+        const pedY = idx === 0 ? 206 : idx === 1 ? 206 : 174;
         v.x = f.baseX;
-        // Anchor boots cleanly onto each sculpted stone pedestal regardless of evolution tier.
-        v.y = pedY - rWorld * 0.87 * s;
+        // Anchor boots cleanly onto each sculpted stone pedestal regardless of evolution tier (1..30).
+        v.y = pedY - rWorld * 0.96 * s;
         v.atk = this.reduced ? 'idle' : ph.atk;
         v.atkProg = this.reduced ? 0 : ph.prog;
         v.atkDir = ph.dir;

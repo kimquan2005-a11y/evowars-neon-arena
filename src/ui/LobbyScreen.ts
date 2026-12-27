@@ -1,6 +1,6 @@
 import {
-  DIFFICULTY_LABELS, DURATION_OPTIONS, MAX_BOTS, MODE_LABELS,
-  formatDurationLabel,
+  DEFAULT_SETTINGS, DIFFICULTY_LABELS, DURATION_OPTIONS, ENDLESS_DURATION, GAME_MODES,
+  MAX_BOTS, MODE_LABELS, formatDurationLabel,
 } from '../shared/constants';
 import type {
   BotDifficulty, GameMode, LobbyPlayer, LobbyState, RoomSettings,
@@ -75,6 +75,9 @@ export class LobbyScreen {
   private readonly botsValue: HTMLSpanElement;
   private readonly diffBtns = new Map<BotDifficulty, HTMLButtonElement>();
   private readonly durationBtns = new Map<number, HTMLButtonElement>();
+  private readonly durWrap: HTMLDivElement;
+  private readonly durLock: HTMLDivElement;
+  private readonly durHint: HTMLParagraphElement;
 
   // Actions
   private readonly hostActions: HTMLDivElement;
@@ -177,11 +180,19 @@ export class LobbyScreen {
     // Mode
     const modeBlock = el('div', 'setting-block');
     modeBlock.appendChild(el('div', 'setting-label', 'Chế độ'));
-    const modeSeg = el('div', 'seg');
-    for (const mode of ['deathmatch', 'survival'] as const) {
-      const b = button('seg-btn', MODE_LABELS[mode].label, () => {
+    const modeSeg = el('div', 'seg seg-modes');
+    for (const mode of GAME_MODES) {
+      const meta = MODE_LABELS[mode];
+      const b = button('seg-btn', meta.tag ? '' : meta.label, () => {
         this.patchSettings({ mode });
       });
+      b.dataset.mode = mode;
+      if (meta.tag) {
+        b.classList.add('has-tag');
+        if (mode === 'endless') b.classList.add('seg-endless');
+        b.appendChild(el('span', 'seg-label', meta.label));
+        b.appendChild(el('span', 'seg-tag', meta.tag));
+      }
       b.setAttribute('aria-pressed', 'false');
       this.modeBtns.set(mode, b);
       modeSeg.appendChild(b);
@@ -230,17 +241,23 @@ export class LobbyScreen {
     // Duration
     const durBlock = el('div', 'setting-block');
     durBlock.appendChild(el('div', 'setting-label', 'Thời lượng trận'));
-    const durWrap = el('div', 'chip-grid');
+    this.durWrap = el('div', 'chip-grid');
     for (const sec of DURATION_OPTIONS) {
       const b = button('chip-btn', formatDurationLabel(sec), () => {
         this.patchSettings({ durationSec: sec });
       });
+      b.dataset.duration = String(sec);
       b.setAttribute('aria-pressed', 'false');
       this.durationBtns.set(sec, b);
-      durWrap.appendChild(b);
+      this.durWrap.appendChild(b);
     }
-    durBlock.appendChild(durWrap);
-    durBlock.appendChild(el('p', 'setting-hint', 'Hết giờ sẽ vào Sudden Death: vòng an toàn co dần, XP nhận được ×2.'));
+    durBlock.appendChild(this.durWrap);
+    this.durLock = el('div', 'duration-lock hidden');
+    this.durLock.appendChild(el('span', 'duration-lock-value', '30:00'));
+    this.durLock.appendChild(el('span', 'duration-lock-text', 'Cố định · Đấu Trường Vô Tận luôn kéo dài đúng 30 phút'));
+    durBlock.appendChild(this.durLock);
+    this.durHint = el('p', 'setting-hint', 'Hết giờ sẽ vào Sudden Death: vòng an toàn co dần, XP nhận được ×2.');
+    durBlock.appendChild(this.durHint);
     settingsPanel.appendChild(durBlock);
 
     // Host actions
@@ -301,12 +318,29 @@ export class LobbyScreen {
   private patchSettings(partial: Partial<RoomSettings>): void {
     if (!this.view?.isHost || !this.lobby) return;
     const cur = this.currentSettings();
+    const mode = partial.mode ?? cur.mode;
+    let durationSec = partial.durationSec ?? cur.durationSec;
+    if (mode === 'endless') {
+      // Vô Tận luôn khoá 30:00 — bỏ qua mọi thay đổi thời lượng.
+      durationSec = ENDLESS_DURATION;
+    } else if (!(DURATION_OPTIONS as readonly number[]).includes(durationSec)) {
+      durationSec = DEFAULT_SETTINGS.durationSec;
+    }
     const next: RoomSettings = {
-      mode: partial.mode ?? cur.mode,
+      mode,
       botCount: Math.max(0, Math.min(MAX_BOTS, Math.round(partial.botCount ?? cur.botCount))),
       botDifficulty: partial.botDifficulty ?? cur.botDifficulty,
-      durationSec: partial.durationSec ?? cur.durationSec,
+      durationSec,
     };
+    // Không gửi lại nếu chọn đúng chế độ đang khóa (tránh spam settings).
+    if (
+      next.mode === cur.mode && next.botCount === cur.botCount
+      && next.botDifficulty === cur.botDifficulty && next.durationSec === cur.durationSec
+      && this.settingsDraft === null
+    ) {
+      this.syncSettingsUi(next);
+      return;
+    }
     this.settingsDraft = next;
     this.syncSettingsUi(next);
     this.cb.onSettings(next);
@@ -314,6 +348,7 @@ export class LobbyScreen {
 
   private syncSettingsUi(s: RoomSettings): void {
     const host = this.view?.isHost === true;
+    const endless = s.mode === 'endless';
     for (const [mode, b] of this.modeBtns) {
       const on = mode === s.mode;
       b.classList.toggle('active', on);
@@ -329,11 +364,20 @@ export class LobbyScreen {
       b.setAttribute('aria-pressed', String(on));
       b.disabled = !host || s.botCount === 0;
     }
+    show(this.durWrap, !endless);
+    show(this.durLock, endless);
     for (const [sec, b] of this.durationBtns) {
-      const on = sec === s.durationSec;
+      const on = !endless && sec === s.durationSec;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
+      b.disabled = !host || endless;
     }
+    setText(
+      this.durHint,
+      endless
+        ? 'Hồi sinh vô hạn sau 2 giây · Giữ nguyên cấp tiến hóa & XP khi ngã xuống · Bất tử 1,5 giây sau hồi sinh · Hết 30 phút tổng kết và phòng tự đóng.'
+        : 'Hết giờ sẽ vào Sudden Death: vòng an toàn co dần, XP nhận được ×2.',
+    );
     for (const b of this.modeBtns.values()) b.disabled = !host;
     this.root.classList.toggle('is-guest', !host);
   }

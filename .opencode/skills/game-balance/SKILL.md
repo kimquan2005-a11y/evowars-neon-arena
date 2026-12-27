@@ -1,13 +1,15 @@
 ---
-name: Game Balance — 12 cấp tiến hóa, AI Bot & vòng đời trận
-description: Bảng cân bằng chỉ số cho 12 cấp tiến hóa của EvoWars Arena (HP, damage, speed, range, cooldown dash, XP yêu cầu), công thức chiến đấu/combo, logic AI Bot và vòng đời trận đấu (lobby → countdown → playing → sudden death → results). Dùng khi chỉnh số trong src/shared/balance.ts, viết src/core/Combat.ts, Bot.ts, Evolution.ts, Match.ts hoặc thiết kế luật chơi.
+name: Game Balance — 30 cấp tiến hóa, AI Bot & vòng đời trận
+description: Bảng cân bằng chỉ số cho 30 cấp tiến hóa của EvoWars Arena (HP, damage, speed, range, cooldown dash, XP yêu cầu), công thức chiến đấu/combo, logic AI Bot và vòng đời trận đấu (lobby → countdown → playing → sudden death/endless → results). Dùng khi chỉnh số trong src/shared/balance.ts, viết src/core/Combat.ts, Bot.ts, Evolution.ts, Match.ts hoặc thiết kế luật chơi.
 ---
 
-# Game Balance — 12 cấp tiến hóa, AI Bot & vòng đời trận
+# Game Balance — 30 cấp tiến hóa, AI Bot & vòng đời trận
+
+> **Cập nhật (Đấu Trường Vô Tận 30 Phút + 30 cấp):** nguồn sự thật hiện tại là `src/shared/evolution.ts` (`EVOLUTIONS`: 30 dạng, Neon Sprite → Neon Sovereign, scale 1.00 → 2.72, HP 100 → 2980, damage 12 → 440, reach 78 → 300, arc 110° → 196°, cameraZoom 1.000 → 0.620, tổng XP 15 880) và `src/shared/balance.ts` (`TIER_TABLE` suy ra từ đó; `ENDLESS = { durationSec: 1800, respawnDelay: 2.0, respawnEarly: 0.25, spawnInvuln: 1.5, warn5Min: 300, warn1Min: 60, dangerSec: 60, resultsCloseDelay: 6.0, orbTarget: 112, orbInterval: 0.045, itemTarget: 38, itemInterval: 0.5, itemInitial: 26, safeRadius: 420, safeEnemyDistance: 520 }`). Chế độ `endless` (map riêng `ArenaMap = 'endless'`): host mô phỏng 30:00, hồi sinh vô hạn sau 2 s tại điểm an toàn gần tâm, đầy HP, bất tử 1.5 s, **giữ nguyên cấp & XP** (không mất 25%), bot cũng hồi sinh 2 s; hết giờ `finish()` ngay (không sudden death) → bảng tổng kết (hạng, Kill, Cấp tiến hóa, Hồi sinh, Thời gian, Điểm) 6 s → `roomClosed` → về menu. Bảng 12 cấp bên dưới chỉ còn là ghi chú lịch sử.
 
 Mọi con số dưới đây là **nguồn sự thật duy nhất**; khi code phải đặt trong `src/shared/balance.ts` (và hằng số thời gian trong `src/shared/constants.ts`). Không hardcode số trong `core/`/`render/`. Cân bằng lại thì sửa bảng này + `balance.ts` cùng lúc.
 
-## 1. Bảng 12 cấp tiến hóa
+## 1. Bảng 12 cấp tiến hóa (lịch sử — hiện tại 30 cấp trong `evolution.ts`)
 
 Cột `xpToReach` là **tổng XP tích luỹ** cần để đạt cấp đó (cấp 1 bắt đầu với 0 XP). `xpToNext = xpToReach[tier+1] - xpToReach[tier]`.
 
@@ -124,7 +126,7 @@ Bot là **người chơi ảo** đi qua cùng đường `InputFrame` (move, aim,
 ## 5. Cấu trúc dữ liệu gợi ý
 
 ```ts
-// src/shared/evolution.ts — nguồn sự thật của 12 dạng chibi + profile theo cấp
+// src/shared/evolution.ts — nguồn sự thật của 30 dạng chibi + profile theo cấp
 export interface EvolutionProfile {
   scale: number; attackReach: number; arcDeg: number; moveSpeed: number;
   attackCooldown: number; maxHp: number; damage: number; dashCooldown: number;
@@ -162,7 +164,7 @@ export const COMBAT = {
 - Mô phỏng thử không cần UI: có thể viết test/script Node chạy `World` + bot trong 180s mô phỏng để xem phân bố cấp/kill (không bắt buộc ở giai đoạn đầu, khuyến khích ở bước 3/7).
 - Playwright MCP: chơi solo với bot, chụp HUD để xác nhận HP/XP/Kill/Combo/Leaderboard cập nhật đúng; thử chết → respawn sau 3s, XP giảm 25%; thử để hết giờ để thấy sudden death (có thể thêm tham số debug rút ngắn thời gian trận, chỉ trong dev).
 - Checklist:
-  - [ ] `balance.ts`/`TIER_TABLE` khớp bảng 12 cấp và `evolution.ts`; `typecheck` pass.
+  - [ ] `balance.ts`/`TIER_TABLE` khớp bảng 30 cấp và `evolution.ts`; `typecheck` pass.
   - [ ] Lên cấp đúng ngưỡng XP, HP tăng đúng phần chênh, hiển thị HUD khớp; nhảy nhiều cấp → 1 event `evolve` (`fromTier`, `merged`) tới cấp cao nhất.
   - [ ] Scale/HP/range/arc/attack speed/dash CD/camera zoom đổi đúng theo bảng khi lên cấp (smoke `evolve`).
   - [ ] Kill XP + combo + sudden death ×2 tính đúng; respawn 3s + mất 25% XP đúng.

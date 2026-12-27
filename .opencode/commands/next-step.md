@@ -9,7 +9,7 @@ Bạn là agent phát triển EvoWars Arena. Hãy xác định **bước hiện 
 | Bước | Tên | Đầu ra kiểm chứng được |
 | --- | --- | --- |
 | 1 | Nền tảng & game loop | Canvas fullscreen, fixed timestep, camera, đấu trường có biên, input PC (WASD + chuột + Space), nhân vật di chuyển + dash cơ bản |
-| 2 | Nhân vật, vũ khí & 12 cấp tiến hóa | `drawPlayer` procedural theo tier, slash arc, afterimage, palette Dark Neon Fantasy, 12 cấp đổi ngoại hình |
+| 2 | Nhân vật, vũ khí & 30 cấp tiến hóa | `drawPlayer` procedural theo tier, slash arc, afterimage, palette Dark Neon Fantasy, 30 cấp đổi ngoại hình |
 | 3 | Combat, VFX, AI Bot & cân bằng | HP/damage/XP/kill/combo, particle pool, XP orb, bot AI, leaderboard, vòng đời trận solo + bot |
 | 4 | Mạng P2P Host-Authoritative | `NetworkAdapter` + `PeerJsAdapter`, protocol, host session mô phỏng, client gửi input + nhận snapshot, interpolation |
 | 5 | Phòng, Lobby, reconnect & chống hack | Mã phòng 5 ký tự, lobby UI, ready/start, reconnect, host validate input, đồng bộ 2 peer thật |

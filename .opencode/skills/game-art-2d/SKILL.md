@@ -5,6 +5,8 @@ description: Kỹ năng vẽ đồ họa 2D procedural phong cách Dark Neon Fan
 
 # Game Art 2D — Dark Neon Fantasy
 
+> **Cập nhật (30 cấp + map endless):** nguồn sự thật hiện tại là `EVOLUTIONS` trong `src/shared/evolution.ts` — **30 dạng chibi** (Neon Sprite → Neon Sovereign; 25 `shape`, 20 loại `weapon`, 30 bộ màu/traits; bảng 12 dạng bên dưới chỉ là ghi chú lịch sử). `drawPlayer`/`drawWeapon`/`chibiIcon`/`MenuBackdrop` vẽ procedural theo `tier` (0–29, scale 1.00 → 2.72, cameraZoom 1.000 → 0.620). `Arena.ts` có cache nền theo `${style}:${map}` — map `endless` dùng `paintEndlessFloor`: sàn gạch kim cương tím-violet, vòng phép trung tâm `ENDLESS_RING = 760` (octagram + sao 8 cánh + lõi 16 tia), 12 bệ pha lê, 6 monolith, tường obsidian viền vàng. Các quy tắc layer/lineart/pool/ngân sách hạt bên dưới giữ nguyên.
+
 Mục tiêu: mọi khung hình của EvoWars Arena phải nhìn như một **đấu trường huyền ảo trong vực tối, nơi các sinh linh neon tiến hóa** — không phải game 2D nhựa dẻ, không phải flat vector vô hồn, không 3D.
 
 Mọi thứ vẽ **procedural** bằng Canvas 2D (không cần sprite sheet). Code đặt trong `src/render/`, màu đặt trong `src/render/palette.ts`, không hardcode rải rác.
@@ -56,9 +58,9 @@ Hàm `drawPlayer(ctx, player, time)` vẽ trong hệ toạ độ `translate(x, y
 - **Hit**: flash trắng/đỏ + rung nhẹ + biểu cảm đau.
 - **Evolve**: co lại tích năng lượng → bung overshoot + flash trắng + sóng xung kích neon + burst hạt; nhảy nhiều cấp gộp thành **một** hiệu ứng lớn hơn (`evolvePower`).
 
-## 3. 12 dạng chibi tiến hóa (procedural — `src/shared/evolution.ts`)
+## 3. 12 dạng chibi tiến hóa (lịch sử — hiện tại 30 dạng, procedural — `src/shared/evolution.ts`)
 
-Nguồn sự thật duy nhất là `EVOLUTIONS` trong `evolution.ts` (tên, shape, weapon, màu, traits, scale, chỉ số). Không dùng 12 ảnh PNG — vẽ procedural theo `shape` + `traits` + `scale`.
+Nguồn sự thật duy nhất là `EVOLUTIONS` trong `evolution.ts` (tên, shape, weapon, màu, traits, scale, chỉ số). Không dùng 30 ảnh PNG — vẽ procedural theo `shape` + `traits` + `scale`.
 
 | Cấp | Tên | Shape | Vũ khí | Scale | Màu chính | Nét đặc trưng |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -147,9 +149,9 @@ Trần hạt mỗi hiệu ứng (khuyến nghị): dash trail ≤ 24, slash spar
 
 - [ ] Nền tối, có chiều sâu (gradient + vignette); neon nổi bật, không chói loè.
 - [ ] Nhân vật đủ layer chibi (ground aura → shadow → afterimage → thân → trang phục/phụ kiện → đầu to + mặt → chi tiết trước → buff aura → vũ khí → outline/hit flash/VFX), silhouette đọc được ngay cả khi chỉ nhìn bóng.
-- [ ] 12 dạng chibi khác nhau rõ rệt (shape, tai/sừng/mũ, cánh, đuôi, vũ khí, màu, kích thước scale 1.0 → 2.2) — kiểm tra bằng ảnh chụp Playwright (menu hiển thị đủ 12 dạng).
+- [ ] 30 dạng chibi khác nhau rõ rệt (shape, tai/sừng/mũ, cánh, đuôi, vũ khí, màu, kích thước scale 1.0 → 2.72) — kiểm tra bằng ảnh chụp Playwright (menu hiển thị đủ 30 dạng).
 - [ ] Đầu to chibi có mắt long lanh, chớp mắt, con ngươi nhìn theo hướng ngắm, má hồng, miệng biểu cảm; có thở idle, nhún chạy, squash & stretch khi dash, co → bung khi tiến hóa.
-- [ ] Vũ khí có lưỡi phát sáng, xoay theo `weaponAngle`, khác nhau giữa 12 cấp.
+- [ ] Vũ khí có lưỡi phát sáng, xoay theo `weaponAngle`, khác nhau giữa 30 cấp.
 - [ ] Slash arc có 3 lớp (neon ngoài, lõi trắng, spark), dài/rộng/dày theo `range`/`arc` của cấp và tắt dần mượt trong ≤ 0.26s.
 - [ ] Dash có afterimage + vệt sáng + spark, không để lại đối tượng rò rỉ sau khi hết.
 - [ ] Hit flash, damage number, death burst, XP orb, level-up đều hoạt động và dùng pool.
@@ -164,11 +166,11 @@ Trần hạt mỗi hiệu ứng (khuyến nghị): dash trail ≤ 24, slash spar
 Đợt makeover chuyển toàn bộ UI + nhân vật + arena sang phong cách **hoạt hình 2D / chibi anime tô phẳng rực rỡ, lineart màu tối hài hòa + điểm sáng specular/twinkle** (không glassmorphism, không gradient tím-xanh kiểu SaaS, không `backdrop-filter`).
 
 - **Lineart màu tối hài hòa (áp dụng từ bản tinh chỉnh cuối)**: silhouette nhân vật/vũ khí dùng `lineColor(secondary, primary)` (`chibiShared.ts`: mix `INK` + `secondary` tối 32%) qua `strokeRefined`/`refinedLineWidth(R)` (~0.028–0.036R, kẹp 1.15–3.2px) thay cho nét đen dày thô; viền ngoài/aura/inner vẫn tối để silhouette đọc rõ. Có `strokeRim` (rim sáng), `drawSpecularArc` (vệt bóng loáng trên giáp/đá), `drawTwinkle`/`starPath` (lấp lánh 4 cánh). Không dùng nét đen đơn sắc dày cho mọi chi tiết.
-- **Kích thước hiển thị**: `CHARACTER_RENDER_SCALE = 2` trong `drawPlayer.ts` chỉ nhân bán kính vẽ (Imp ≈ 88 px đường kính → Neon God ≈ 194 px+); cộng thêm `tierVisualBoost(tier) = 1 + tier×0.018` (visual-only) và `tierWeaponBoost(tier) = 0.94 + tier×0.022` cho vũ khí. Bán kính va chạm/cân bằng/camera giữ nguyên theo `balance.ts`.
+- **Kích thước hiển thị**: `CHARACTER_RENDER_SCALE = 2` trong `drawPlayer.ts` chỉ nhân bán kính vẽ (Neon Sprite ≈ 88 px đường kính → Neon Sovereign ≈ 240 px+); cộng thêm `tierVisualBoost(tier) = 1 + tier×0.018` (visual-only) và `tierWeaponBoost(tier) = 0.94 + tier×0.022` cho vũ khí. Bán kính va chạm/cân bằng/camera giữ nguyên theo `balance.ts`.
 - **Hit flash cel**: lớp phủ đặc màu `BLOOD` alpha 0.88 + `WHITE` alpha 0.84 (không dùng `'lighter'`) để không thành đốm trắng cháy; evolve flash cũng vẽ kiểu cel + twinkle lớn.
-- **Nhân vật**: đầu to chibi, mắt long lanh nhiều lớp, lông mày/miệng theo trạng thái, má hồng; 12 dạng khác silhouette (tai/sừng/mũ/cánh/đuôi/giáp) + 12 vũ khí riêng, mỗi cấp 1 màu chính + 1 màu phụ.
+- **Nhân vật**: đầu to chibi, mắt long lanh nhiều lớp, lông mày/miệng theo trạng thái, má hồng; 30 dạng khác silhouette (25 shape: tai/sừng/mũ/cánh/đuôi/giáp) + 20 loại vũ khí, mỗi cấp 1 màu chính + 1 màu phụ.
 - **Arena**: sàn gạch đá + rune khắc, bàn thờ trung tâm có vòng phép xoay (hình sao/tam giác), tường neon dày có gạch, trụ pha lê, tinh thể XP lõi sáng viền tối.
-- **Menu là sân đấu sống** (`MenuBackdrop.ts`, mode `'menu' | 'lobby'`): arena prerender + bàn thờ + trụ + 3 chibi biểu diễn (Imp trái, Holy Knight phải, **quán quân giữa sân** mặc định Tier 12 Neon God, đổi bằng `setFeaturedTier` khi bấm dải tiến hóa) + tinh thể XP + ember, chạy chỉ khi màn hình hiển thị, tôn trọng `prefers-reduced-motion`.
-- **Chibi tĩnh trong UI** (`chibiIcon.ts`): `drawChibiIcon(canvas, tier, sizeCss, { accent, aura, facing, portrait, tint })` dùng cho dải 12 dạng, preview hồ sơ (128px), chân dung HUD, avatar lobby (`tint` nhuộm hue theo màu người chơi), orb bục kết quả; tự fit chibi cấp cao trong khung.
+- **Menu là sân đấu sống** (`MenuBackdrop.ts`, mode `'menu' | 'lobby'`): arena prerender + bàn thờ + trụ + 3 chibi biểu diễn (Neon Sprite trái, Holy Paladin phải, **quán quân giữa sân** mặc định Tier 30 Neon Sovereign, đổi bằng `setFeaturedTier` khi bấm dải tiến hóa) + tinh thể XP + ember, chạy chỉ khi màn hình hiển thị, tôn trọng `prefers-reduced-motion`.
+- **Chibi tĩnh trong UI** (`chibiIcon.ts`): `drawChibiIcon(canvas, tier, sizeCss, { accent, aura, facing, portrait, tint })` dùng cho dải 30 dạng, preview hồ sơ (128px), chân dung HUD, avatar lobby (`tint` nhuộm hue theo màu người chơi), orb bục kết quả; tự fit chibi cấp cao trong khung.
 - **UI**: panel nền đặc viền mực 3px + bóng đổ cứng; nút bevel vàng `#ffc83d` (chính), xanh `#2a72c9` (phụ), đỏ `#e2334f` (nguy hiểm), cam `#ff8f3f` (mời phòng); input rãnh chìm. Không dùng `backdrop-filter`/`filter: blur` ở bất kỳ đâu trong `src/styles/`.
 - **Bảng màu pastel** (`:root[data-style='pastel']`): giữ nguyên bố cục, chỉ đổi token màu.

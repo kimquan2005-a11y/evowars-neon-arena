@@ -33,12 +33,20 @@ export function drawWeapon(
     case 'bunnySword': drawBunnySword(ctx, R, color, accent, secondary); break;
     case 'knightSword': drawKnightSword(ctx, R, color, accent, secondary, glow); break;
     case 'dualBlades': drawDualBlades(ctx, R, color, accent, secondary, time); break;
+    case 'shurikenFan': drawShurikenFan(ctx, R, color, accent, secondary, time); break;
     case 'katana': drawKatana(ctx, R, color, accent, secondary); break;
+    case 'odachi': drawOdachi(ctx, R, color, accent, secondary, glow); break;
     case 'crystalStaff': drawCrystalStaff(ctx, R, color, accent, secondary, time); break;
+    case 'spellGrimoire': drawSpellGrimoire(ctx, R, color, accent, secondary, time); break;
+    case 'twinRevolverBlades': drawTwinRevolverBlades(ctx, R, color, accent, secondary, time); break;
+    case 'valkyrieLance': drawValkyrieLance(ctx, R, color, accent, secondary, glow); break;
     case 'holySword': drawHolySword(ctx, R, color, accent, secondary, glow, time); break;
     case 'scythe': drawScythe(ctx, R, color, accent, secondary, glow, time); break;
+    case 'eclipseGreatsword': drawEclipseGreatsword(ctx, R, color, accent, secondary, glow, time); break;
+    case 'astralChakram': drawAstralChakram(ctx, R, color, accent, secondary, time); break;
     case 'dragonFang': drawDragonFang(ctx, R, color, accent, secondary, time); break;
     case 'phoenixHalberd': drawPhoenixHalberd(ctx, R, color, accent, secondary, time); break;
+    case 'starBreaker': drawStarBreaker(ctx, R, color, accent, secondary, glow, time); break;
     case 'cosmic': drawCosmic(ctx, R, color, accent, secondary, glow, time); break;
   }
 }
@@ -995,5 +1003,191 @@ function drawCosmic(ctx: Ctx, R: number, color: string, accent: string, secondar
   drawGlow(ctx, 0, -R * 2.15, R * (1.22 + glow * 0.45), color, 0.46 + Math.sin(time * 5) * 0.08);
   drawGlow(ctx, 0, -R * 3.12, R * 0.56, CYAN, 0.78);
   drawTwinkle(ctx, 0, -R * 3.15, R * 0.48, WHITE, 0.92, time * 0.8);
+  ctx.restore();
+}
+
+// ── 13. Shadow Shinobi: giant spinning 4-blade fuuma shuriken ────────────────
+function drawShurikenFan(ctx: Ctx, R: number, color: string, accent: string, secondary: string, time: number): void {
+  grip(ctx, R, R * 0.88, R * 0.12, color, secondary, accent);
+  ctx.save();
+  ctx.translate(0, -R * 1.48);
+  ctx.rotate(time * 3.6);
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 2);
+    blade(ctx, R, -R * 0.16, -R * 1.06, R * 0.17, R * 0.05, color, accent, WHITE, secondary);
+    ctx.restore();
+  }
+  ctx.fillStyle = secondary;
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.24, 0, TAU);
+  ctx.fill();
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = refinedLineWidth(R, 0.032);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// ── 14. Blood Kensei / Azure Shogun: extra-long curved anime odachi ──────────
+function drawOdachi(ctx: Ctx, R: number, color: string, accent: string, secondary: string, glow: number): void {
+  grip(ctx, R, R * 1.02, R * 0.13, color, secondary, accent);
+  guard(ctx, R, -R * 1.0, R * 0.34, R * 0.14, color, accent, secondary, false);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-R * 0.09, -R * 1.04);
+  ctx.quadraticCurveTo(-R * 0.34, -R * 2.25, -R * 0.08, -R * 3.22);
+  ctx.lineTo(R * 0.14, -R * 2.95);
+  ctx.quadraticCurveTo(-R * 0.12, -R * 2.15, R * 0.08, -R * 1.04);
+  ctx.closePath();
+  const g = cachedLinearGradient(ctx, 'odachi', -R * 0.3, -R * 1.04, R * 0.2, -R * 3.22, [
+    [0, darken(secondary, 0.25)],
+    [0.5, color],
+    [1, WHITE],
+  ]);
+  ctx.fillStyle = g;
+  ctx.fill();
+  ctx.strokeStyle = lineColor(secondary, color, 0.86);
+  ctx.lineWidth = refinedLineWidth(R, 0.028);
+  ctx.stroke();
+  ctx.globalCompositeOperation = 'lighter';
+  drawGlow(ctx, 0, -R * 3.16, R * (0.42 + glow * 0.25), accent, 0.72);
+  ctx.restore();
+}
+
+// ── 15. Arcane Magus: open floating grimoire + rune energy spire ─────────────
+function drawSpellGrimoire(ctx: Ctx, R: number, color: string, accent: string, secondary: string, time: number): void {
+  grip(ctx, R, R * 0.75, R * 0.12, color, secondary, accent);
+  ctx.save();
+  ctx.translate(0, -R * 1.25);
+  const pulse = Math.sin(time * 4) * R * 0.05;
+  // Open parchment wings of the tome.
+  for (const s of [-1, 1] as const) {
+    ctx.beginPath();
+    ctx.moveTo(0, R * 0.16);
+    ctx.quadraticCurveTo(s * R * 0.48, R * 0.04, s * R * 0.72, -R * 0.18 + pulse);
+    ctx.lineTo(s * R * 0.62, -R * 0.52 + pulse);
+    ctx.quadraticCurveTo(s * R * 0.32, -R * 0.32, 0, -R * 0.22);
+    ctx.closePath();
+    ctx.fillStyle = WHITE;
+    ctx.fill();
+    ctx.strokeStyle = lineColor(secondary, color, 0.86);
+    ctx.lineWidth = refinedLineWidth(R, 0.026);
+    ctx.stroke();
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  drawGlow(ctx, 0, -R * 0.55, R * 0.55, accent, 0.65);
+  ctx.rotate(time * 1.2);
+  ctx.strokeStyle = withAlpha(color, 0.86);
+  ctx.lineWidth = refinedLineWidth(R, 0.03);
+  ctx.beginPath();
+  ctx.arc(0, -R * 0.55, R * 0.52, 0, TAU);
+  ctx.stroke();
+  ctx.restore();
+  blade(ctx, R, -R * 1.68, -R * 2.75, R * 0.13, R * 0.03, color, accent, WHITE, secondary);
+}
+
+// ── 16. Cyber Gunblade: futuristic plasma gunblade saber ─────────────────────
+function drawTwinRevolverBlades(ctx: Ctx, R: number, color: string, accent: string, secondary: string, time: number): void {
+  grip(ctx, R, R * 0.78, R * 0.13, color, secondary, accent);
+  // Revolver chamber housing.
+  ctx.fillStyle = secondary;
+  roundRect(ctx, -R * 0.2, -R * 1.18, R * 0.4, R * 0.46, R * 0.08);
+  ctx.fill();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = refinedLineWidth(R, 0.028);
+  ctx.stroke();
+  // Plasma barrel + laser blade spine.
+  blade(ctx, R, -R * 1.14, -R * 2.68, R * 0.16, R * 0.04, color, accent, CYAN, secondary);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  const pulse = 0.65 + 0.35 * Math.sin(time * 8);
+  ctx.fillStyle = withAlpha(MAGENTA, pulse);
+  ctx.beginPath();
+  ctx.arc(0, -R * 0.96, R * 0.11, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+}
+
+// ── 17. Valkyrie Lance: spiral jousting spear with wing crossguard ───────────
+function drawValkyrieLance(ctx: Ctx, R: number, color: string, accent: string, secondary: string, glow: number): void {
+  grip(ctx, R, R * 1.1, R * 0.12, color, secondary, accent);
+  guard(ctx, R, -R * 1.06, R * 0.42, R * 0.18, color, accent, secondary, true);
+  blade(ctx, R, -R * 1.08, -R * 3.16, R * 0.24, R * 0.02, color, WHITE, WHITE, secondary);
+  // Spiral gold ribbon around lance shaft.
+  ctx.strokeStyle = GOLD;
+  ctx.lineWidth = refinedLineWidth(R, 0.026);
+  ctx.beginPath();
+  for (let i = 0; i <= 6; i++) {
+    const t = i / 6;
+    const x = Math.sin(t * Math.PI * 3) * R * 0.14;
+    const y = -R * (1.16 + t * 1.45);
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  void glow;
+}
+
+// ── 18. Abyssal / Overlord: colossal buster claymore with dark-matter slit ───
+function drawEclipseGreatsword(ctx: Ctx, R: number, color: string, accent: string, secondary: string, glow: number, time: number): void {
+  grip(ctx, R, R * 0.98, R * 0.16, color, secondary, accent);
+  guard(ctx, R, -R * 0.96, R * 0.56, R * 0.2, color, accent, secondary, true);
+  blade(ctx, R, -R * 1.0, -R * 3.05, R * 0.34, R * 0.12, color, accent, WHITE, secondary);
+  ctx.save();
+  ctx.fillStyle = mixHex('#070412', secondary, 0.35);
+  ctx.beginPath();
+  ctx.moveTo(0, -R * 1.18);
+  ctx.lineTo(-R * 0.09, -R * 2.55);
+  ctx.lineTo(0, -R * 2.82);
+  ctx.lineTo(R * 0.09, -R * 2.55);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalCompositeOperation = 'lighter';
+  drawGlow(ctx, 0, -R * 1.95, R * (0.48 + glow * 0.25), accent, 0.55 + Math.sin(time * 5) * 0.15);
+  ctx.restore();
+}
+
+// ── 19. Chrono / Nebula: giant spinning solar-astral chakram ─────────────────
+function drawAstralChakram(ctx: Ctx, R: number, color: string, accent: string, secondary: string, time: number): void {
+  grip(ctx, R, R * 0.72, R * 0.12, color, secondary, accent);
+  ctx.save();
+  ctx.translate(0, -R * 1.65);
+  ctx.rotate(time * 2.4);
+  // Outer bevel ring.
+  ctx.strokeStyle = lighten(color, 0.25);
+  ctx.lineWidth = Math.max(3, R * 0.2);
+  ctx.beginPath();
+  ctx.arc(0, 0, R * 0.78, 0, TAU);
+  ctx.stroke();
+  ctx.strokeStyle = lineColor(secondary, color, 0.85);
+  ctx.lineWidth = refinedLineWidth(R, 0.03);
+  ctx.stroke();
+  // 4 outward crescent blades.
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 2);
+    blade(ctx, R, -R * 0.72, -R * 1.24, R * 0.14, R * 0.02, color, accent, WHITE, secondary);
+    ctx.restore();
+  }
+  ctx.globalCompositeOperation = 'lighter';
+  drawTwinkle(ctx, 0, 0, R * 0.36, accent, 0.9, -time * 1.4);
+  ctx.restore();
+}
+
+// ── 20. Astral Messiah: twin-winged celestial star-breaker claymore ───────────
+function drawStarBreaker(ctx: Ctx, R: number, color: string, accent: string, secondary: string, glow: number, time: number): void {
+  grip(ctx, R, R * 1.0, R * 0.15, color, secondary, accent);
+  guard(ctx, R, -R * 1.0, R * 0.62, R * 0.22, GOLD, accent, secondary, true);
+  blade(ctx, R, -R * 1.05, -R * 3.18, R * 0.28, R * 0.08, color, CYAN, WHITE, secondary);
+  ctx.save();
+  ctx.translate(0, -R * 2.05);
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.rotate(time * 1.6);
+  ctx.strokeStyle = withAlpha(accent, 0.84);
+  ctx.lineWidth = refinedLineWidth(R, 0.032);
+  ctx.beginPath();
+  starPath(ctx, 0, 0, 4, R * 0.72, R * 0.26, 0);
+  ctx.stroke();
+  drawGlow(ctx, 0, 0, R * (0.72 + glow * 0.3), CYAN, 0.62);
   ctx.restore();
 }

@@ -18,7 +18,7 @@ import {
 import { getInviteCodeFromUrl, loadSettings, saveSettings, type PersistedSettings } from './ui/settings';
 import { sanitizeProfile } from './shared/constants';
 import { getEvolution } from './shared/evolution';
-import { getTierBalance } from './shared/balance';
+import { ENDLESS, getTierBalance } from './shared/balance';
 import { ITEMS } from './shared/items';
 import type { GameEvent, LobbyState, PickupKind, PlayerProfile, Snapshot, VisualStyle } from './shared/types';
 
@@ -546,6 +546,9 @@ function handleResults(snap: Snapshot, localId: string): void {
     solo: s.mode === 'local',
     mode: snap.mode,
     newBest,
+    ...(snap.mode === 'endless'
+      ? { elapsedSec: Math.max(0, Math.round(snap.duration - snap.timeLeft)), closeInSec: ENDLESS.resultsCloseDelay }
+      : {}),
   };
   resultsOverlay.show(view);
   applyTouchMode();
@@ -629,6 +632,10 @@ function attachSession(s: RoomSession): void {
       if (session !== s) return;
       handleHostLeft(s, reason);
     },
+    onRoomClosed: (reason) => {
+      if (session !== s) return;
+      handleRoomClosed(s, reason);
+    },
     onStatus: (status) => {
       if (session !== s) return;
       handleStatus(s, status);
@@ -700,6 +707,46 @@ async function createNewRoomAfterHostLeft(): Promise<void> {
     hostLeft.setBusy(false);
     hostLeft.setError(errorText(e));
   }
+}
+
+/**
+ * Host đã đóng phòng chủ động (Đấu Trường Vô Tận hết 30 phút): session đã tự dọn
+ * adapter/timer, chỉ cần đưa UI về màn hình chính và báo lý do cho người chơi.
+ */
+function handleRoomClosed(s: RoomSession, reason: string): void {
+  if (session !== s) return;
+  session = null;
+  screen = 'menu';
+  document.body.dataset.screen = 'menu';
+  pauseOverlay.hide();
+  resultsOverlay.hide();
+  hostLeft.hide();
+  reconnect.set(false);
+  lobbyScreen.reset();
+  lobbyScreen.hide();
+  hud.hide();
+  hud.reset();
+  touch.setVisible(false);
+  input.setEnabled(false);
+  input.reset();
+  renderer.reset();
+  renderer.setPaused(true);
+  resultsShown = false;
+  prevStage = null;
+  s.handlers = {};
+  menu.setBusy(null);
+  menu.setStatus('', 'info');
+  menu.setBest(settings.best);
+  menu.setMuted(settings.muted);
+  menu.show();
+  applyTouchMode();
+  audio.playNotice();
+  const endlessUp = reason === 'endless-time-up';
+  toasts.push(
+    endlessUp ? 'Phòng đã đóng do hết 30 phút' : `Phòng đã đóng${reason ? `: ${reason}` : '.'}`,
+    endlessUp ? 'success' : 'info',
+    5200,
+  );
 }
 
 function leaveToMenu(): void {
@@ -933,6 +980,8 @@ declare global {
       readonly clearBots: () => number;
       readonly clearPickups: () => number;
       readonly spawnPickup: (kind: PickupKind, offset?: number) => boolean;
+      readonly kill: (id?: string) => boolean;
+      readonly setTimeLeft: (sec: number) => boolean;
       readonly renderPos: () => { x: number; y: number } | null;
       readonly eventCursor: () => number;
       readonly eventsSince: (cursor: number) => readonly DebugEventRecord[];
@@ -954,6 +1003,8 @@ window.__evowars = {
   clearBots: () => session?.debugClearBots() ?? 0,
   clearPickups: () => session?.debugClearPickups() ?? 0,
   spawnPickup: (kind: PickupKind, offset = 84) => session?.debugSpawnPickup(kind, offset) ?? false,
+  kill: (id?: string) => session?.debugKill(id) ?? false,
+  setTimeLeft: (sec: number) => session?.debugSetTimeLeft(sec) ?? false,
   renderPos: () => renderer.localVisualPosition,
   eventCursor: () => debugEventCursor,
   eventsSince: (cursor: number) => debugEvents.filter((r) => r.cursor > cursor),

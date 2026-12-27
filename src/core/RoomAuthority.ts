@@ -3,7 +3,7 @@ import {
   PEER_RECONNECT_GRACE_MS, SNAPSHOT_EVERY_TICKS, clamp, pickUnusedColor, sanitizeProfile,
   sanitizeSettings,
 } from '../shared/constants';
-import { RESULTS_DURATION } from '../shared/balance';
+import { ENDLESS, RESULTS_DURATION } from '../shared/balance';
 import { hashString } from '../shared/rng';
 import { PROTOCOL_VERSION, type C2HMessage, type H2CMessage } from '../shared/protocol';
 import type {
@@ -57,6 +57,11 @@ export class RoomAuthority {
   private now = 0;
   private ticksSinceSnap = 0;
   private resultsTimer = 0;
+  /** Endless: 0 = chưa báo, 1 = đã báo còn 5 phút, 2 = đã báo còn 1 phút. */
+  private endlessNoticeStage = 0;
+  /** True after the host authority broadcast `roomClosed` (endless auto-close). */
+  private closed = false;
+  private closeReason: string | null = null;
   private lastInputSeq = new Map<string, number>();
   private buckets = new Map<string, { tokens: number; last: number }>();
 
@@ -197,9 +202,29 @@ export class RoomAuthority {
     return true;
   }
 
+  /** Dev/test helper (host-side only): force-kill a fighter in the live match. */
+  debugKill(clientId: string): boolean {
+    return this.sim?.debugKill(clientId) ?? false;
+  }
+
+  /** Dev/test helper (host-side only): jump the match clock to `timeLeft = sec`. */
+  debugSetTimeLeft(sec: number): boolean {
+    return this.sim?.debugSetTimeLeft(sec) ?? false;
+  }
+
+  /** True once an endless room has broadcast `roomClosed` and stopped ticking. */
+  get isClosed(): boolean {
+    return this.closed;
+  }
+
+  get closedReason(): string | null {
+    return this.closeReason;
+  }
+
   // ── Client messages ─────────────────────────────────────────────────────────
   handle(from: string, msg: C2HMessage): void {
     if (!msg || typeof msg !== 'object') return;
+    if (this.closed) return;
     if (msg.v !== PROTOCOL_VERSION) {
       this.error(from, 'VERSION', 'Phiên bản game không khớp. Hãy tải lại trang để cập nhật.');
       return;
@@ -234,12 +259,15 @@ export class RoomAuthority {
       }
       case 'toLobby': {
         if (from !== this.hostId) return;
-        if (this.phase === 'ended') this.returnToLobby();
-        else if (this.phase === 'lobby') this.broadcastLobby();
+        // Endless: trận kết thúc là phòng tự đóng, host không mở lại phòng chờ.
+        if (this.phase === 'ended') {
+          if (this.sim?.mode !== 'endless') this.returnToLobby();
+        } else if (this.phase === 'lobby') this.broadcastLobby();
         return;
       }
       case 'input': {
-        if (!this.sim || (this.phase !== 'playing' && this.phase !== 'ended')) return;
+        // Endless/ended: khoá input chiến đấu ngay khi trận kết thúc.
+        if (!this.sim || this.phase !== 'playing') return;
         if (!this.humans.has(from)) return;
         if (!this.allowInput(from)) return;
         const seq = msg.input?.seq ?? -1;
@@ -442,6 +470,7 @@ export class RoomAuthority {
     this.sim = new GameSim({ settings: { ...this.settings, botCount: Math.max(0, participants.length - this.humans.size) }, participants, seed });
     this.phase = 'playing';
     this.resultsTimer = 0;
+    this.endlessNoticeStage = 0;
     this.ticksSinceSnap = 0;
     this.lastInputSeq.clear();
     this.buckets.clear();
@@ -480,20 +509,52 @@ export class RoomAuthority {
     this.notice(null, 'Đã trở về phòng chờ. Sẵn sàng cho trận tiếp theo!', 'info');
   }
 
+  /** Endless: thông báo mốc còn 5 phút / 1 phút, dựa trên thời gian host mô phỏng. */
+  private checkEndlessNotices(): void {
+    const sim = this.sim;
+    if (!sim || sim.mode !== 'endless' || sim.stage !== 'playing') return;
+    const left = sim.timeLeft;
+    if (this.endlessNoticeStage < 1 && left <= ENDLESS.warn5Min && left > ENDLESS.warn1Min) {
+      this.endlessNoticeStage = 1;
+      this.notice(null, 'Đấu Trường Vô Tận: còn 5 phút nữa là hết giờ!', 'info');
+    }
+    if (this.endlessNoticeStage < 2 && left <= ENDLESS.warn1Min) {
+      this.endlessNoticeStage = 2;
+      this.notice(null, 'Đấu Trường Vô Tận: còn 1 phút! Chuẩn bị tổng kết.', 'warn');
+    }
+  }
+
+  /** Endless auto-close: broadcast `roomClosed` once, stop simulating further. */
+  private closeRoom(reason: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.closeReason = reason;
+    this.sim = null;
+    this.queue(null, { t: 'roomClosed', v: PROTOCOL_VERSION, seq: ++this.seq, reason });
+  }
+
   /** Advance the authority clock and simulation by one fixed step. */
   tick(dt: number): void {
     this.now += dt;
+    if (this.closed) return;
     this.checkDisconnects();
     if (!this.sim) return;
+    const endless = this.sim.mode === 'endless';
     if (this.phase === 'ended') {
       this.resultsTimer += dt;
-      if (this.resultsTimer >= RESULTS_DURATION) this.returnToLobby();
+      if (endless) {
+        // Hết 30 phút: giữ bảng tổng kết vài giây rồi tự đóng phòng.
+        if (this.resultsTimer >= ENDLESS.resultsCloseDelay) this.closeRoom('endless-time-up');
+      } else if (this.resultsTimer >= RESULTS_DURATION) {
+        this.returnToLobby();
+      }
       return;
     }
     const prevStage = this.sim.stage;
     this.sim.step(dt);
     this.ticksSinceSnap++;
     const stageChanged = this.sim.stage !== prevStage;
+    this.checkEndlessNotices();
     if (this.sim.stage === 'ended') {
       this.phase = 'ended';
       this.resultsTimer = 0;

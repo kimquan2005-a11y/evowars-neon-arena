@@ -551,6 +551,90 @@
 .seg-btn:disabled { cursor: default; }
 .seg-btn:disabled:not(.active) { opacity: 0.48; }
 
+/* ── 3 chế độ chơi: Tử Chiến / Sinh Tồn / Vô Tận 30 Phút ─────────────────── */
+.seg-modes { gap: 5px; }
+
+.seg-modes .seg-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 6px;
+  line-height: 1.15;
+  white-space: normal;
+  text-align: center;
+}
+
+.seg-modes .seg-btn.has-tag {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}
+
+.seg-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 2px solid var(--ink);
+  background: var(--magenta);
+  color: #ffffff;
+  font-size: 8px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.seg-modes .seg-btn.seg-endless:not(.active) {
+  color: #ffd7f0;
+  border-color: rgba(255, 62, 165, 0.42);
+  background: linear-gradient(180deg, rgba(96, 26, 82, 0.62) 0%, rgba(44, 14, 58, 0.72) 100%);
+}
+
+.seg-modes .seg-btn.seg-endless:not(.active):hover:not(:disabled) {
+  color: #ffffff;
+  background: linear-gradient(180deg, rgba(132, 36, 108, 0.78) 0%, rgba(62, 20, 82, 0.82) 100%);
+}
+
+.seg-modes .seg-btn.seg-endless.active {
+  color: #24081a;
+  border-color: rgba(255, 255, 255, 0.5);
+  background: linear-gradient(180deg, #ffa8dc 0%, var(--magenta) 100%);
+  box-shadow: 0 2px 14px rgba(255, 62, 165, 0.42);
+}
+
+.seg-modes .seg-btn.seg-endless.active .seg-tag {
+  background: #24081a;
+  color: #ffd166;
+}
+
+.duration-lock {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 13px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 62, 165, 0.45);
+  background: linear-gradient(180deg, rgba(74, 24, 82, 0.72) 0%, rgba(34, 14, 56, 0.82) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 210, 240, 0.16), 0 3px 12px rgba(0, 0, 0, 0.32);
+}
+
+.duration-lock-value {
+  font-size: 20px;
+  font-weight: 900;
+  line-height: 1;
+  color: #ffd166;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 0 rgba(4, 3, 10, 0.75);
+}
+
+.duration-lock-text {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #f0e4ff;
+}
+
 .stepper {
   display: inline-flex;
   align-items: center;

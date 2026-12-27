@@ -1,1423 +1,717 @@
 import { getEvolution, type EvolutionTier } from '../shared/evolution';
 import {
-  BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, NIGHT, TOXIC, VIOLET, VOID, WHITE,
+  BLOOD, CYAN, EMBER, GOLD, ICE, MAGENTA, VIOLET, WHITE,
   darken, lighten, mixHex, withAlpha,
 } from './palette';
 import {
-  TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, roundRect,
+  TAU, cachedLinearGradient, cachedRadialGradient, drawGlow,
 } from './RenderUtils';
 import {
-  circlePath, diamondPath, drawSpecularArc, drawTwinkle, fillEllipse, heartPath,
-  starPath, strokeRefined, type Look,
+  animeSkinPalette, circlePath, diamondPath, drawSpecularArc, drawTwinkle, fillEllipse,
+  lineColor, refinedLineWidth, starPath, strokeRefined, strokeRim, tierProgress, type Look,
 } from './chibiShared';
 
 type Ctx = CanvasRenderingContext2D;
 
-const PINK = mixHex(MAGENTA, EMBER, 0.35);
+function outline(ctx: Ctx, look: Look, ratio = 0.036, alpha = 0.86): void {
+  strokeRefined(ctx, look.secondary, look.primary, look.R, ratio, alpha);
+}
 
-type Quad = readonly [number, number, number, number];
-// Six crystalline prismatic wing shards for Tier 12 Neon God (grandeur & silhouette).
-const ENERGY_SHARDS: readonly Quad[] = [
-  [-0.56, 2.28, 0.27, 0],
-  [-0.24, 1.98, 0.23, 1],
-  [0.08, 1.66, 0.19, 2],
-  [0.36, 1.28, 0.15, 3],
-  [0.6, 0.94, 0.12, 4],
-];
-const DRAGON_TAIL_PTS: readonly (readonly [number, number, number])[] = [
-  [0.24, 0, 0.34],
-  [0.82, 0.22, 0.26],
-  [1.18, -0.08, 0.19],
-  [1.24, -0.62, 0.12],
-];
-const PHOENIX_COLS: readonly (readonly [string, string])[] = [
-  [BLOOD, EMBER],
-  [EMBER, GOLD],
-  [GOLD, WHITE],
+interface PetalSpec { angle: number; dist: number; phase: number; rot: number }
+const PETALS: ReadonlyArray<PetalSpec> = [
+  { angle: 0.4, dist: 1.05, phase: 0.0, rot: 0.4 },
+  { angle: 1.8, dist: 1.15, phase: 1.3, rot: 1.7 },
+  { angle: 3.1, dist: 1.02, phase: 2.6, rot: 2.9 },
+  { angle: 4.5, dist: 1.18, phase: 3.9, rot: 0.8 },
+  { angle: 5.7, dist: 1.08, phase: 5.1, rot: 2.1 },
 ];
 
-// ── Ground aura / progressive magic circle ───────────────────────────────────
+const FLAME_MOTES: ReadonlyArray<{ angle: number; dist: number; size: number; speed: number }> = [
+  { angle: 0.2, dist: 1.08, size: 0.14, speed: 3.6 },
+  { angle: 1.4, dist: 1.16, size: 0.16, speed: 4.1 },
+  { angle: 2.7, dist: 1.04, size: 0.12, speed: 3.9 },
+  { angle: 4.0, dist: 1.18, size: 0.15, speed: 4.5 },
+  { angle: 5.1, dist: 1.10, size: 0.13, speed: 3.4 },
+];
+
+// ── Ground aura + rotating magic circle ──────────────────────────────────────
 export function drawGroundAura(
-  ctx: Ctx, x: number, y: number, R: number, tier: number, time: number, alpha: number, local: boolean,
+  ctx: Ctx,
+  x: number, y: number,
+  R: number,
+  tier: number,
+  time: number,
+  alpha: number,
+  local: boolean,
 ): void {
   const evo = getEvolution(tier);
-  const aura = evo.traits.aura;
-  const pulse = 0.5 + 0.5 * Math.sin(time * 2.5 + tier);
-  const rad = R * (1.88 + tier * 0.088);
+  const col = evo.primary;
+  const prog = tierProgress(tier);
+  const ringR = R * (1.06 + prog * 0.28);
+
   ctx.save();
-  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y + R * 0.62);
+  ctx.scale(1, 0.48);
 
-  const squash = aura === 'cloud' ? 0.48 : aura === 'galaxy' ? 0.42 : 0.4;
-  ctx.save();
-  ctx.translate(x, y + R * 0.56);
-  ctx.scale(1, squash);
-
-  // Soft floor light illumination radiating under the fighter.
-  drawGlow(ctx, 0, 0, rad * 1.08, evo.primary, (0.3 + tier * 0.025 + pulse * 0.07) * alpha);
-
-  if (tier >= 1) {
-    // Refined outer circle line.
-    ctx.strokeStyle = withAlpha(evo.trail, (0.28 + tier * 0.02 + pulse * 0.1) * alpha);
-    ctx.lineWidth = Math.max(1.0, R * 0.028);
+  if (local) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    drawGlow(ctx, 0, 0, ringR * 1.1, col, 0.24);
+    ctx.strokeStyle = withAlpha(WHITE, 0.84);
+    ctx.lineWidth = Math.max(1.6, R * 0.048);
     ctx.beginPath();
-    ctx.arc(0, 0, rad * 0.84, 0, TAU);
+    ctx.arc(0, 0, ringR * 0.94, 0, TAU);
     ctx.stroke();
+    ctx.restore();
   }
 
   if (tier >= 2) {
-    // Rotating carved rune arc.
     ctx.save();
-    ctx.rotate(time * (0.35 + tier * 0.032));
-    ctx.strokeStyle = withAlpha(evo.trail, (0.44 + pulse * 0.18) * alpha);
-    ctx.lineWidth = Math.max(1.1, R * 0.036);
-    ctx.setLineDash(tier >= 9 ? [R * 0.54, R * 0.2] : tier >= 5 ? [R * 0.42, R * 0.24] : [R * 0.3, R * 0.28]);
+    ctx.globalCompositeOperation = 'lighter';
+    const rot = time * (0.38 + prog * 0.45);
+    ctx.rotate(rot);
+    const sigilA = Math.min(0.68, 0.24 + prog * 0.44);
+    ctx.strokeStyle = withAlpha(col, sigilA);
+    ctx.lineWidth = Math.max(1.2, R * 0.036);
     ctx.beginPath();
-    ctx.arc(0, 0, rad * 0.9, 0, TAU);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-
-  if (tier >= 4) {
-    // Counter-rotating sacred geometry polygon.
-    ctx.save();
-    ctx.rotate(-time * (0.65 + tier * 0.04));
-    ctx.strokeStyle = withAlpha(evo.gem, (0.44 + pulse * 0.15) * alpha);
-    ctx.lineWidth = Math.max(1.0, R * 0.028);
-    const pts = tier >= 10 ? 12 : tier >= 7 ? 8 : 6;
-    ctx.beginPath();
-    for (let i = 0; i < pts; i++) {
-      const a = (i / pts) * TAU;
-      const rr = rad * (i % 2 === 0 ? 0.72 : 0.54);
-      if (i === 0) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.closePath();
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  if (tier >= 8) {
-    // High-tier cardinal tick dial & inner glowing circle.
-    ctx.save();
-    ctx.rotate(time * 0.28);
-    const ticks = tier >= 10 ? 16 : 12;
-    ctx.strokeStyle = withAlpha(WHITE, (0.42 + pulse * 0.16) * alpha);
-    ctx.lineWidth = Math.max(1.0, R * 0.024);
-    ctx.beginPath();
-    for (let i = 0; i < ticks; i++) {
-      const a = (i / ticks) * TAU;
-      const r0 = rad * (i % 2 === 0 ? 0.88 : 0.93);
-      const r1 = rad * 1.0;
-      ctx.moveTo(Math.cos(a) * r0, Math.sin(a) * r0);
-      ctx.lineTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    ctx.arc(0, 0, ringR, 0, TAU);
+    if (tier >= 10) {
+      ctx.moveTo(ringR * 0.78, 0);
+      ctx.arc(0, 0, ringR * 0.78, 0, TAU);
     }
     ctx.stroke();
-    ctx.restore();
-  }
 
-  if (local) {
-    // Sleek crisp locator ring (subtle, readable, non-cluttered).
-    ctx.strokeStyle = withAlpha(CYAN, (0.62 + pulse * 0.22) * alpha);
-    ctx.lineWidth = Math.max(1.2, R * 0.032);
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 1.02, 0, TAU);
-    ctx.stroke();
-    ctx.strokeStyle = withAlpha(WHITE, 0.72 * alpha);
-    ctx.lineWidth = Math.max(1.0, R * 0.026);
-    for (let i = 0; i < 4; i++) {
-      const a = time * 0.45 + (i * Math.PI) / 2;
+    const notches = tier >= 20 ? 12 : tier >= 10 ? 8 : 6;
+    for (let i = 0; i < notches; i++) {
+      const a = (i * TAU) / notches;
+      const nx = Math.cos(a) * ringR;
+      const ny = Math.sin(a) * ringR;
+      ctx.fillStyle = withAlpha(i % 2 === 0 ? evo.gem : WHITE, sigilA * 1.15);
       ctx.beginPath();
-      ctx.arc(0, 0, rad * 1.08, a - 0.18, a + 0.18);
+      circlePath(ctx, nx, ny, R * 0.045);
+      ctx.fill();
+    }
+
+    // Sacred polygon rune at higher tiers.
+    if (tier >= 12) {
+      const sides = tier >= 24 ? 6 : 4;
+      ctx.strokeStyle = withAlpha(evo.trail, sigilA * 0.7);
+      ctx.lineWidth = Math.max(1, R * 0.025);
+      ctx.beginPath();
+      for (let i = 0; i <= sides; i++) {
+        const a = (i * TAU) / sides;
+        const px = Math.cos(a) * ringR * 0.88;
+        const py = Math.sin(a) * ringR * 0.88;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
       ctx.stroke();
     }
-  }
-  ctx.restore();
-
-  // Evolution-identity ambient wisps & rising energy motes.
-  if (aura === 'petal') {
-    for (let i = 0; i < 5; i++) {
-      const a = time * 0.65 + (i * TAU) / 5;
-      const rr = R * (1.28 + 0.24 * Math.sin(time * 1.6 + i));
-      const px = x + Math.cos(a) * rr;
-      const py = y + R * 0.36 + Math.sin(a) * rr * 0.38 - ((time * 14 + i * 20) % (R * 1.25));
-      ctx.fillStyle = withAlpha(i % 2 ? evo.trail : PINK, (0.48 + pulse * 0.2) * alpha);
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(a + time);
-      ctx.beginPath();
-      ctx.ellipse(0, 0, R * 0.1, R * 0.048, 0, 0, TAU);
-      ctx.fill();
-      ctx.restore();
-    }
-  } else if (aura === 'cloud') {
-    for (let i = 0; i < 4; i++) {
-      const a = time * 0.32 + (i * TAU) / 4;
-      const rx = Math.cos(a) * R * 1.32;
-      const ry = R * 0.38 + Math.sin(a) * R * 0.46;
-      drawGlow(ctx, x + rx, y + ry, R * 0.48, mixHex(ICE, evo.primary, 0.35), (0.28 + pulse * 0.1) * alpha);
-    }
-  } else if (aura === 'orbitMotes') {
-    for (let i = 0; i < 4; i++) {
-      const a = time * (1.15 + i * 0.1) + (i * TAU) / 4;
-      const rr = R * (1.58 + 0.18 * Math.sin(time * 1.9 + i));
-      const mx = x + Math.cos(a) * rr;
-      const my = y + R * 0.14 + Math.sin(a) * rr * 0.38;
-      drawGlow(ctx, mx, my, R * 0.32, i % 2 ? evo.gem : evo.primary, 0.68 * alpha);
-      drawTwinkle(ctx, mx, my, R * 0.13, WHITE, 0.85 * alpha, time + i);
-    }
-  } else if (aura === 'mist') {
-    for (let i = 0; i < 3; i++) {
-      const a = time * 0.72 + i * 2.1;
-      ctx.strokeStyle = withAlpha(i % 2 ? evo.primary : VIOLET, (0.3 + pulse * 0.12) * alpha);
-      ctx.lineWidth = Math.max(1.8, R * 0.075);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.ellipse(x + Math.cos(a) * R * 0.28, y + R * (0.4 + i * 0.14), R * (1.2 + i * 0.22), R * (0.28 + i * 0.07), a * 0.25, a, a + Math.PI * 1.15);
-      ctx.stroke();
-    }
-  } else if (aura === 'fangs') {
-    for (let i = 0; i < 3; i++) {
-      const a = time * 1.45 + (i * TAU) / 3;
-      const px = x + Math.cos(a) * R * 1.46;
-      const py = y + R * 0.3 + Math.sin(a) * R * 0.56;
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(a + Math.PI * 0.5 + 0.38);
-      ctx.fillStyle = withAlpha(i % 2 ? evo.gem : evo.primary, 0.72 * alpha);
-      ctx.beginPath();
-      ctx.moveTo(0, -R * 0.26);
-      ctx.quadraticCurveTo(R * 0.09, -R * 0.02, 0, R * 0.2);
-      ctx.quadraticCurveTo(-R * 0.09, -R * 0.02, 0, -R * 0.26);
-      ctx.fill();
-      ctx.restore();
-    }
-  } else if (aura === 'flame') {
-    for (let i = 0; i < 6; i++) {
-      const a = time * 1.05 + (i * TAU) / 6;
-      const rr = R * (1.22 + 0.22 * Math.sin(time * 2.2 + i * 1.6));
-      const px = x + Math.cos(a) * rr;
-      const py = y + R * 0.36 + Math.sin(a) * rr * 0.38;
-      const rise = (time * R * 0.92 + i * 17) % (R * 1.5);
-      drawGlow(ctx, px, py - rise, R * 0.3, i % 2 ? EMBER : GOLD, (0.58 * (1 - rise / (R * 1.5))) * alpha);
-    }
-  } else if (aura === 'galaxy') {
-    ctx.save();
-    ctx.translate(x, y + R * 0.52);
-    ctx.scale(1, 0.4);
-    ctx.rotate(time * 0.52);
-    ctx.strokeStyle = withAlpha(CYAN, 0.42 * alpha);
-    ctx.lineWidth = Math.max(1.8, R * 0.06);
-    ctx.setLineDash([R * 0.56, R * 0.3]);
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 1.15, 0, TAU);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.strokeStyle = withAlpha(MAGENTA, 0.5 * alpha);
-    ctx.beginPath();
-    ctx.arc(0, 0, rad * 0.66, 0, TAU);
-    ctx.stroke();
     ctx.restore();
-    for (let i = 0; i < 8; i++) {
-      const a = time * 0.8 + (i * TAU) / 8;
-      const rr = rad * (0.76 + 0.28 * Math.sin(time * 1.4 + i));
-      const sx = x + Math.cos(a) * rr;
-      const sy = y + R * 0.46 + Math.sin(a) * rr * 0.38 - ((time * 18 + i * 21) % (R * 1.75));
-      drawTwinkle(ctx, sx, sy, R * (0.1 + (i % 3) * 0.028), i % 2 ? CYAN : WHITE, (0.7 + pulse * 0.25) * alpha, time + i);
-    }
-  } else {
-    for (let i = 0; i < 3; i++) {
-      const a = time * 0.85 + (i * TAU) / 3;
-      const px = x + Math.cos(a) * R * 1.28;
-      const py = y + R * 0.22 + Math.sin(a) * R * 0.48 - ((time * 14 + i * 20) % (R * 1.1));
-      drawTwinkle(ctx, px, py, R * 0.11, i % 2 ? evo.trail : WHITE, 0.72 * alpha, time * 1.2 + i);
-    }
   }
+
   ctx.restore();
 }
 
-// ── Legs / sculpted boots ────────────────────────────────────────────────────
+// ── Legs & anime armored greaves/boots ───────────────────────────────────────
 export function drawLegs(ctx: Ctx, look: Look): void {
-  const { R, runPhase: ph, moving, primary, secondary, trail } = look;
-  const stride = moving ? 1 : 0.18;
-  for (const s of [-1, 1] as const) {
-    const phase = ph + (s < 0 ? 0 : Math.PI);
-    const lift = Math.max(0, Math.sin(phase)) * R * 0.16 * stride;
-    const fx = s * R * 0.27;
-    const fy = R * 0.87 - lift;
-    const bootGrad = cachedLinearGradient(ctx, `boot-${look.evo.shape}`, fx - R * 0.18, fy - R * 0.12, fx + R * 0.18, fy + R * 0.12, [
-      [0, mixHex(primary, secondary, 0.22)],
-      [0.55, darken(mixHex(primary, secondary, 0.52), 0.16)],
-      [1, darken(secondary, 0.42)],
+  const { R, primary, secondary, gem, moving, runPhase, evo } = look;
+  const shape = evo.shape;
+  const prog = tierProgress(look.tier);
+  const s = moving ? Math.sin(runPhase) : 0;
+  const c = moving ? Math.cos(runPhase) : 0;
+
+  const skin = animeSkinPalette(primary, secondary);
+  const heavyArmor = shape === 'knight' || shape === 'fencer' || shape === 'holyKnight'
+    || shape === 'samurai' || shape === 'kensei' || shape === 'shogun'
+    || shape === 'valkyrie' || shape === 'dragon' || shape === 'god' || shape === 'overlord';
+  const highBoots = shape === 'miko' || shape === 'idol' || shape === 'kitsune'
+    || shape === 'kitsuneEmpress' || shape === 'cyber' || shape === 'celestial';
+
+  const bootCol = heavyArmor
+    ? mixHex(GOLD, primary, shape === 'holyKnight' || shape === 'valkyrie' ? 0.25 : 0.7)
+    : darken(mixHex(primary, secondary, 0.55), 0.16);
+  const trimCol = shape === 'holyKnight' || shape === 'valkyrie' || shape === 'god' || shape === 'phoenix' ? GOLD : gem;
+
+  for (const side of [-1, 1] as const) {
+    const step = side === -1 ? s : -s;
+    const lift = moving ? Math.max(0, side === -1 ? c : -c) * R * 0.11 : 0;
+    const hipX = side * R * 0.18;
+    const footX = side * R * (0.21 + prog * 0.02);
+    const footY = R * 0.84 + step * R * 0.15 - lift;
+    const legW = R * (0.145 + prog * 0.02);
+
+    // Thigh (skin peek on skirts/miko/idol or dark fitted greave trousers).
+    const thighGrad = cachedLinearGradient(ctx, `thigh-${look.tier}`, -R * 0.3, R * 0.4, R * 0.3, R * 0.75, [
+      [0, highBoots ? skin.base : darken(secondary, 0.3)],
+      [1, highBoots ? skin.shadow : secondary],
     ]);
-    ctx.fillStyle = bootGrad;
     ctx.beginPath();
-    ctx.ellipse(fx, fy, R * 0.2, R * 0.12, s * 0.08, 0, TAU);
+    ctx.moveTo(hipX - legW * 0.45, R * 0.42);
+    ctx.lineTo(hipX + legW * 0.45, R * 0.42);
+    ctx.lineTo(footX + legW * 0.42, footY - R * 0.24);
+    ctx.lineTo(footX - legW * 0.42, footY - R * 0.24);
+    ctx.closePath();
+    ctx.fillStyle = thighGrad;
     ctx.fill();
-    strokeRefined(ctx, secondary, primary, R, 0.032, 0.9);
-    // Subtle metallic/leather toe highlight.
-    ctx.fillStyle = withAlpha(lighten(trail, 0.35), 0.44);
+    outline(ctx, look, 0.024, 0.8);
+
+    // Anime knee-high boot / armored sabaton.
+    const bGrad = cachedLinearGradient(ctx, `boot-${look.tier}`, 0, R * 0.56, 0, R * 1.05, [
+      [0, lighten(bootCol, 0.24)],
+      [0.55, bootCol],
+      [1, darken(secondary, 0.46)],
+    ]);
     ctx.beginPath();
-    ctx.ellipse(fx + s * R * 0.02 - R * 0.03, fy - R * 0.035, R * 0.1, R * 0.036, -0.15, 0, TAU);
+    ctx.moveTo(footX - legW * 0.5, footY - R * 0.28);
+    ctx.lineTo(footX + legW * 0.5, footY - R * 0.28);
+    ctx.lineTo(footX + legW * 0.58, footY + R * 0.16);
+    ctx.quadraticCurveTo(footX, footY + R * 0.22, footX - legW * 0.58, footY + R * 0.16);
+    ctx.closePath();
+    ctx.fillStyle = bGrad;
+    ctx.fill();
+    outline(ctx, look, 0.028, 0.88);
+
+    // Boot cuff trim / knee-plate metallic accent.
+    ctx.fillStyle = trimCol;
+    ctx.beginPath();
+    ctx.roundRect(footX - legW * 0.52, footY - R * 0.31, legW * 1.04, R * 0.085, R * 0.04);
     ctx.fill();
   }
 }
 
-// ── Back layer: cape, wings, tail, scarf ribbons ────────────────────────────
+// ── Back layer: cascading back hair, tails, wings, capes ─────────────────────
 export function drawBack(ctx: Ctx, look: Look): void {
-  const { time, tier, evo } = look;
-  const hy = look.hy;
-  const sway = Math.sin(time * 4.8 + tier * 1.3);
-  drawCloak(ctx, look, hy, sway);
-  drawWings(ctx, look, hy, sway);
-  drawTail(ctx, look, sway);
-  if (evo.traits.cloak === 'scarfTrail' || evo.shape === 'cat') drawScarfTrail(ctx, look);
+  const { evo, R, hy, time } = look;
+  const prog = tierProgress(look.tier);
+  const sway = Math.sin(time * 3.8 + look.tier) * R * 0.11 + (look.moving ? Math.sin(look.runPhase) * R * 0.06 : 0);
+
+  if (evo.traits.cloak !== 'none') drawCloak(ctx, look, hy, sway);
+  if (evo.traits.tail !== 'none') drawTail(ctx, look, sway);
+  if (evo.traits.wings !== 'none') drawWings(ctx, look, hy, sway, prog);
+  drawBodyBackHair(ctx, look, hy, sway, prog);
 }
 
-function drawCloak(ctx: Ctx, look: Look, hy: number, sway: number): void {
-  const { R, primary, secondary, trail, gem, evo } = look;
-  void hy;
-  const kind = evo.traits.cloak;
-  if (kind === 'none' || kind === 'scarfTrail') return;
-  const wind = look.moving ? 0.22 : 0.08;
-  const hemSway = sway * R * 0.12 + wind * R * 0.48;
-  const wide = kind === 'royalMantle' ? 1.12 : kind === 'heroCape' ? 0.92 : kind === 'hoodedCloak' ? 0.94 : kind === 'wizardCloak' ? 0.78 : 0.66;
-  const len = kind === 'royalMantle' ? 1.54 : kind === 'hoodedCloak' ? 1.4 : kind === 'heroCape' ? 1.24 : kind === 'wizardCloak' ? 1.1 : 0.92;
-  const c1 = kind === 'hoodedCloak' ? darken(secondary, 0.1)
-    : kind === 'royalMantle' ? mixHex(NIGHT, secondary, 0.52)
-    : kind === 'wizardCloak' ? mixHex(secondary, primary, 0.26)
-    : mixHex(primary, secondary, 0.3);
-  const c2 = kind === 'heroCape' ? lighten(primary, 0.18)
-    : kind === 'royalMantle' ? darken(secondary, 0.32)
-    : kind === 'hoodedCloak' ? darken(secondary, 0.46)
-    : mixHex(primary, secondary, 0.62);
+function drawBodyBackHair(ctx: Ctx, look: Look, hy: number, sway: number, prog: number): void {
+  const { evo, hr, primary, secondary, R } = look;
+  const style = evo.traits.hairStyle;
+  if (evo.shape === 'reaper' || evo.traits.headgear === 'helmet') return;
+  if (style === 'spiky' || style === 'swept' || style === 'bob') return;
 
-  // Inner dark shadow lining.
-  const g = cachedLinearGradient(ctx, `cloak-${kind}`, 0, R * 0.02, 0, R * len, [
-    [0, c1],
-    [0.52, c2],
-    [1, darken(c2, 0.34)],
+  const hairCol = mixHex(evo.traits.hairColor, lighten(primary, 0.35), 0.14);
+  const g = cachedLinearGradient(ctx, `bhair-${look.tier}`, 0, hy, 0, R * 0.96, [
+    [0, hairCol],
+    [0.65, darken(mixHex(hairCol, secondary, 0.42), 0.2)],
+    [1, mixHex(primary, hairCol, 0.45)],
   ]);
-  ctx.beginPath();
-  ctx.moveTo(-R * wide * 0.55, R * 0.02);
-  ctx.quadraticCurveTo(-R * wide * 1.06, R * (len * 0.46), -R * wide + hemSway, R * len);
-  if (kind === 'hoodedCloak') {
-    for (let i = 0; i < 5; i++) {
-      const t0 = (i + 0.5) / 5;
-      const x = -R * wide + hemSway + R * wide * 2 * t0;
-      ctx.lineTo(x, R * (len - 0.16 + (i % 2) * 0.14));
-      ctx.lineTo(x + R * wide * 0.2, R * (len + 0.05 - (i % 2) * 0.08));
+
+  if (style === 'twintails') {
+    for (const s of [-1, 1] as const) {
+      ctx.beginPath();
+      ctx.moveTo(s * hr * 0.72, hy - hr * 0.18);
+      ctx.bezierCurveTo(
+        s * hr * 1.48, hy + hr * 0.18,
+        s * (hr * 1.56) + sway * 1.1, hy + R * 0.84,
+        s * (hr * 1.04) + sway * 1.5, R * 0.88,
+      );
+      ctx.bezierCurveTo(
+        s * (hr * 1.12) + sway * 0.7, hy + R * 0.56,
+        s * hr * 0.95, hy + hr * 0.24,
+        s * hr * 0.62, hy + hr * 0.02,
+      );
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.fill();
+      outline(ctx, look, 0.028, 0.85);
     }
-  } else {
-    ctx.quadraticCurveTo(sway * R * 0.08, R * (len + 0.16), R * wide + hemSway, R * len);
+    return;
   }
-  ctx.quadraticCurveTo(R * wide * 1.06, R * (len * 0.46), R * wide * 0.55, R * 0.02);
-  ctx.quadraticCurveTo(0, -R * 0.16, -R * wide * 0.55, R * 0.02);
+
+  if (style === 'ponytail' || style === 'samuraiTop') {
+    ctx.beginPath();
+    ctx.moveTo(-hr * 0.22, hy - hr * 0.64);
+    ctx.quadraticCurveTo(hr * 0.75 + sway, hy - hr * 0.4, hr * 0.64 + sway * 1.6, hy + R * 0.78);
+    ctx.quadraticCurveTo(hr * 0.22 + sway * 0.9, hy + R * 0.48, hr * 0.08, hy - hr * 0.36);
+    ctx.closePath();
+    ctx.fillStyle = g;
+    ctx.fill();
+    outline(ctx, look, 0.028, 0.84);
+    return;
+  }
+
+  // Long flowing / celestial cascade hair trailing behind torso.
+  const len = style === 'divineCascade' || style === 'celestialCrown' ? R * (0.98 + prog * 0.12) : R * 0.82;
+  const width = style === 'divineCascade' ? hr * 1.45 : hr * 1.18;
+  ctx.beginPath();
+  ctx.moveTo(-hr * 0.82, hy + hr * 0.12);
+  ctx.bezierCurveTo(-width, hy + R * 0.55, -width * 1.05 + sway, len, -hr * 0.38 + sway * 1.2, len + R * 0.12);
+  ctx.quadraticCurveTo(sway * 0.8, len - R * 0.06, hr * 0.38 + sway * 1.2, len + R * 0.12);
+  ctx.bezierCurveTo(width * 1.05 + sway, len, width, hy + R * 0.55, hr * 0.82, hy + hr * 0.12);
   ctx.closePath();
   ctx.fillStyle = g;
   ctx.fill();
+  outline(ctx, look, 0.028, 0.85);
+}
 
-  // Subtle vertical cloth fold shadows.
-  ctx.save();
-  ctx.clip();
-  for (const s of [-0.42, 0.18, 0.52] as const) {
-    ctx.strokeStyle = withAlpha(s < 0 ? VOID : WHITE, s < 0 ? 0.24 : 0.1);
-    ctx.lineWidth = Math.max(2, R * 0.12);
-    ctx.beginPath();
-    ctx.moveTo(s * R * wide * 0.5, R * 0.06);
-    ctx.quadraticCurveTo(s * R * wide * 0.78 + hemSway * 0.35, R * (len * 0.55), s * R * wide * 0.9 + hemSway, R * len);
-    ctx.stroke();
+function drawCloak(ctx: Ctx, look: Look, hy: number, sway: number): void {
+  const { evo, R, primary, secondary, gem } = look;
+  const kind = evo.traits.cloak;
+  if (kind === 'scarfTrail') {
+    drawScarfTrail(ctx, look, sway);
+    return;
   }
-  ctx.restore();
+  const len = kind === 'royalMantle' ? R * 1.22 : kind === 'heroCape' || kind === 'hoodedCloak' ? R * 1.06 : kind === 'wizardCloak' ? R * 0.98 : R * 0.84;
+  const spread = kind === 'royalMantle' ? R * 1.08 : R * 0.86;
+  const cGrad = cachedLinearGradient(ctx, `cloak-${kind}-${look.tier}`, 0, hy, 0, len, [
+    [0, mixHex(secondary, primary, 0.36)],
+    [0.52, secondary],
+    [1, darken(secondary, 0.5)],
+  ]);
 
-  // Embroidered luminous rim border.
-  ctx.strokeStyle = withAlpha(kind === 'royalMantle' ? CYAN : kind === 'heroCape' ? GOLD : trail, 0.8);
-  ctx.lineWidth = Math.max(1.2, R * 0.036);
-  ctx.lineJoin = 'round';
-  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-R * 0.44, R * 0.08);
+  ctx.bezierCurveTo(-spread * 0.95, R * 0.44, -spread + sway * 0.8, len * 0.86, -spread * 0.68 + sway, len);
+  ctx.quadraticCurveTo(sway * 0.6, len - R * 0.08, spread * 0.68 + sway, len);
+  ctx.bezierCurveTo(spread + sway * 0.8, len * 0.86, spread * 0.95, R * 0.44, R * 0.44, R * 0.08);
+  ctx.closePath();
+  ctx.fillStyle = cGrad;
+  ctx.fill();
+  outline(ctx, look, 0.032, 0.86);
 
-  if (kind === 'royalMantle') {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 6; i++) {
-      const sx = -R * 0.72 + i * R * 0.29 + Math.sin(look.time * 1.4 + i) * R * 0.05;
-      const sy = R * (0.36 + (i % 3) * 0.28);
-      drawTwinkle(ctx, sx, sy, R * (0.09 + (i % 2) * 0.03), i % 2 ? CYAN : MAGENTA, 0.85, look.time + i);
-    }
-    ctx.restore();
-  }
-  if (kind === 'wizardCloak' || kind === 'heroCape') {
-    ctx.strokeStyle = withAlpha(kind === 'heroCape' ? GOLD : mixHex(ICE, gem, 0.35), 0.78);
-    ctx.lineWidth = Math.max(1.2, R * 0.04);
+  if (kind === 'royalMantle' || kind === 'heroCape') {
+    // Rich metallic gold / aura hem embroidery.
+    ctx.strokeStyle = withAlpha(kind === 'royalMantle' ? GOLD : gem, 0.78);
+    ctx.lineWidth = refinedLineWidth(R, 0.03);
     ctx.beginPath();
-    ctx.moveTo(-R * wide * 0.86 + hemSway * 0.8, R * (len - 0.07));
-    ctx.quadraticCurveTo(hemSway * 0.55, R * (len + 0.06), R * wide * 0.86 + hemSway * 0.8, R * (len - 0.07));
+    ctx.moveTo(-spread * 0.64 + sway, len - R * 0.06);
+    ctx.quadraticCurveTo(sway * 0.6, len - R * 0.14, spread * 0.64 + sway, len - R * 0.06);
     ctx.stroke();
   }
 }
 
-function drawWings(ctx: Ctx, look: Look, hy: number, sway: number): void {
-  const { R, time, primary, secondary, gem, evo } = look;
-  const kind = evo.traits.wings;
-  if (kind === 'none') return;
-  void sway;
-  const flapBase = kind === 'tinyBat'
-    ? Math.sin(time * 5.8) * 0.14
-    : Math.sin(time * (look.moving ? 5.2 : 2.6) + 0.8) * (kind === 'energyWings' ? 0.065 : 0.11);
-  const wingY = hy + R * 0.34;
+function drawScarfTrail(ctx: Ctx, look: Look, sway: number): void {
+  const { R, primary, secondary } = look;
+  const g = cachedLinearGradient(ctx, `scarf-${look.tier}`, 0, 0, R, R, [
+    [0, primary],
+    [1, darken(secondary, 0.25)],
+  ]);
+  ctx.beginPath();
+  ctx.moveTo(R * 0.22, R * 0.08);
+  ctx.quadraticCurveTo(R * 0.96, R * 0.22 + sway, R * 1.18 + sway * 1.2, R * 0.82);
+  ctx.quadraticCurveTo(R * 0.78 + sway * 0.6, R * 0.56, R * 0.12, R * 0.22);
+  ctx.closePath();
+  ctx.fillStyle = g;
+  ctx.fill();
+  outline(ctx, look, 0.026, 0.85);
+}
 
-  if (kind === 'tinyBat') {
-    // Sleek layered tattered shadow-reaper wings.
+function drawWings(ctx: Ctx, look: Look, hy: number, sway: number, prog: number): void {
+  const { evo, R, primary, secondary, gem, time } = look;
+  const kind = evo.traits.wings;
+  const flap = Math.sin(time * (kind === 'moth' ? 14 : 4.2) + look.tier) * R * 0.09;
+
+  if (kind === 'energyWings') {
+    const layers = look.tier >= 27 ? 3 : 2;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     for (const s of [-1, 1] as const) {
-      ctx.save();
-      ctx.translate(s * R * 0.4, wingY);
-      ctx.rotate(s * (-0.28 + flapBase));
-      const span = R * 1.28;
-      const g = cachedLinearGradient(ctx, 'reaper-wing', 0, 0, s * span, -R * 0.5, [
-        [0, mixHex(primary, secondary, 0.38)],
+      for (let l = 0; l < layers; l++) {
+        const span = R * (1.28 + l * 0.26 + prog * 0.28);
+        const drop = R * (-0.36 + l * 0.44) + flap * (l === 0 ? 1 : -0.7);
+        const col = l === 0 ? CYAN : l === 1 ? primary : MAGENTA;
+        ctx.beginPath();
+        ctx.moveTo(s * R * 0.28, hy + R * 0.54);
+        ctx.quadraticCurveTo(s * span * 0.8, drop - R * 0.35, s * span, drop);
+        ctx.quadraticCurveTo(s * span * 0.72, drop + R * 0.28, s * R * 0.32, hy + R * 0.74);
+        ctx.closePath();
+        ctx.fillStyle = withAlpha(col, 0.34 - l * 0.06);
+        ctx.fill();
+        ctx.strokeStyle = withAlpha(WHITE, 0.85 - l * 0.15);
+        ctx.lineWidth = refinedLineWidth(R, 0.024);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  for (const s of [-1, 1] as const) {
+    if (kind === 'lightFeather' || kind === 'flameFeather') {
+      const span = R * (1.26 + prog * 0.24);
+      const colTop = kind === 'flameFeather' ? GOLD : WHITE;
+      const colBot = kind === 'flameFeather' ? BLOOD : primary;
+      const g = cachedLinearGradient(ctx, `fwing-${kind}-${look.tier}`, 0, -R, 0, R * 0.8, [
+        [0, colTop],
+        [0.6, gem],
+        [1, colBot],
+      ]);
+      ctx.beginPath();
+      ctx.moveTo(s * R * 0.28, R * 0.06);
+      ctx.quadraticCurveTo(s * span * 0.75, -R * 0.78 + flap, s * span * 1.04, -R * 0.34 + flap);
+      ctx.lineTo(s * span * 0.86, R * 0.02 + flap * 0.6);
+      ctx.lineTo(s * span * 0.94, R * 0.26 + sway * 0.4);
+      ctx.lineTo(s * span * 0.68, R * 0.42);
+      ctx.quadraticCurveTo(s * R * 0.46, R * 0.46, s * R * 0.28, R * 0.28);
+      ctx.closePath();
+      ctx.fillStyle = g;
+      ctx.fill();
+      outline(ctx, look, 0.026, 0.84);
+    } else if (kind === 'dragonWing' || kind === 'tinyBat') {
+      const span = kind === 'tinyBat' ? R * 1.02 : R * (1.28 + prog * 0.22);
+      const g = cachedLinearGradient(ctx, `dwing-${look.tier}`, 0, -R, 0, R * 0.7, [
+        [0, lighten(primary, 0.22)],
         [0.6, secondary],
         [1, darken(secondary, 0.45)],
       ]);
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.quadraticCurveTo(s * span * 0.48, -R * 0.72, s * span, -R * 0.56);
-      ctx.quadraticCurveTo(s * span * 0.76, -R * 0.28, s * span * 0.86, -R * 0.02);
-      ctx.quadraticCurveTo(s * span * 0.58, -R * 0.14, s * span * 0.56, R * 0.22);
-      ctx.quadraticCurveTo(s * span * 0.34, 0, 0, R * 0.24);
+      ctx.moveTo(s * R * 0.26, R * 0.08);
+      ctx.lineTo(s * span * 0.72, -R * 0.66 + flap);
+      ctx.lineTo(s * span * 1.04, -R * 0.24 + flap);
+      ctx.quadraticCurveTo(s * span * 0.78, R * 0.14, s * span * 0.82, R * 0.42);
+      ctx.quadraticCurveTo(s * span * 0.56, R * 0.24, s * R * 0.48, R * 0.48);
+      ctx.quadraticCurveTo(s * R * 0.34, R * 0.3, s * R * 0.26, R * 0.28);
       ctx.closePath();
       ctx.fillStyle = g;
       ctx.fill();
-      strokeRefined(ctx, secondary, primary, R, 0.032, 0.9);
-      ctx.strokeStyle = withAlpha(primary, 0.46);
-      ctx.lineWidth = Math.max(0.9, R * 0.022);
-      ctx.beginPath();
-      ctx.moveTo(0, R * 0.02);
-      ctx.lineTo(s * span * 0.92, -R * 0.5);
-      ctx.moveTo(s * R * 0.1, R * 0.06);
-      ctx.lineTo(s * span * 0.74, -R * 0.04);
-      ctx.stroke();
-      ctx.restore();
-    }
-    return;
-  }
-
-  if (kind === 'lightFeather' || kind === 'flameFeather') {
-    const flame = kind === 'flameFeather';
-    const span = flame ? 2.28 : 1.82;
-    const rows = flame ? 4 : 3;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const s of [-1, 1] as const) {
-      ctx.save();
-      ctx.translate(s * R * 0.28, wingY);
-      ctx.rotate(s * (-0.18 + flapBase));
-      drawGlow(ctx, s * R * span * 0.42, -R * 0.28, R * span * 0.68, flame ? EMBER : GOLD, 0.3);
-      for (let r = 0; r < rows; r++) {
-        const len = R * span * (1 - r * 0.18);
-        const featherCount = flame ? 5 : 4;
-        for (let f = 0; f < featherCount; f++) {
-          const k = f / Math.max(1, featherCount - 1);
-          const ang = -0.14 - k * 0.84 - r * 0.08 + (flame ? Math.sin(time * 6.5 + r + f + s) * 0.048 : 0);
-          const fl = len * (0.64 + k * 0.4) * (1 - r * 0.08);
-          const bx = s * R * 0.08 * r;
-          const by = R * 0.06 * r;
-          const tx = bx + s * Math.cos(ang) * fl;
-          const ty = by + Math.sin(ang) * fl;
-          const nx = -Math.sin(ang) * R * 0.15;
-          const ny = Math.cos(ang) * R * 0.15;
-          const fg = cachedLinearGradient(ctx, `feather-${flame ? 'f' : 'h'}-${r}`, bx, by, tx, ty, flame
-            ? [[0, BLOOD], [0.28, EMBER], [0.7, GOLD], [1, WHITE]]
-            : [[0, mixHex(primary, GOLD, 0.35)], [0.48, GOLD], [1, WHITE]]);
-          ctx.beginPath();
-          ctx.moveTo(bx, by - R * 0.05);
-          ctx.quadraticCurveTo((bx + tx) * 0.5 + nx, (by + ty) * 0.5 + ny, tx, ty);
-          ctx.quadraticCurveTo((bx + tx) * 0.5 - nx, (by + ty) * 0.5 - ny, bx, by + R * 0.07);
-          ctx.closePath();
-          ctx.fillStyle = fg;
-          ctx.globalAlpha = 0.86 - r * 0.11;
-          ctx.fill();
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = withAlpha(flame ? (f % 2 ? GOLD : WHITE) : WHITE, 0.65);
-          ctx.lineWidth = Math.max(0.85, R * 0.022);
-          ctx.stroke();
-        }
-      }
-      ctx.restore();
-    }
-    ctx.restore();
-    return;
-  }
-
-  if (kind === 'dragonWing') {
-    for (const s of [-1, 1] as const) {
-      ctx.save();
-      ctx.translate(s * R * 0.34, wingY - R * 0.08);
-      ctx.rotate(s * (-0.2 + flapBase));
-      const span = R * 1.92;
-      const g = cachedLinearGradient(ctx, 'dragon-wing', 0, 0, s * span, -R * 0.55, [
-        [0, lighten(primary, 0.15)],
-        [0.45, mixHex(primary, secondary, 0.4)],
-        [1, darken(secondary, 0.28)],
-      ]);
-      ctx.beginPath();
-      ctx.moveTo(0, R * 0.1);
-      ctx.quadraticCurveTo(s * span * 0.44, -R * 1.04, s * span, -R * 0.68);
-      ctx.quadraticCurveTo(s * span * 0.82, -R * 0.32, s * span * 0.82, -R * 0.02);
-      ctx.quadraticCurveTo(s * span * 0.62, -R * 0.22, s * span * 0.56, R * 0.22);
-      ctx.quadraticCurveTo(s * span * 0.4, -R * 0.04, s * span * 0.34, R * 0.34);
-      ctx.quadraticCurveTo(s * span * 0.2, R * 0.06, 0, R * 0.38);
-      ctx.closePath();
-      ctx.fillStyle = g;
-      ctx.globalAlpha = 0.94;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      strokeRefined(ctx, secondary, primary, R, 0.036, 0.9);
-      // Translucent subsurface glow inside membrane.
+      outline(ctx, look, 0.028, 0.88);
+    } else if (kind === 'moth') {
+      // Iridescent idol/fairy wings.
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      drawGlow(ctx, s * span * 0.42, -R * 0.16, R * 0.72, TOXIC, 0.22);
-      ctx.restore();
-      // Wing finger bones & top thumb claw.
-      ctx.strokeStyle = withAlpha(mixHex(GOLD, gem, 0.4), 0.88);
-      ctx.lineWidth = Math.max(1.2, R * 0.04);
-      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(0, R * 0.12);
-      ctx.lineTo(s * span * 0.98, -R * 0.64);
-      ctx.moveTo(s * R * 0.16, R * 0.14);
-      ctx.lineTo(s * span * 0.78, -R * 0.04);
-      ctx.moveTo(s * R * 0.14, R * 0.2);
-      ctx.lineTo(s * span * 0.54, R * 0.2);
-      ctx.stroke();
-      ctx.fillStyle = mixHex(GOLD, WHITE, 0.3);
-      ctx.beginPath();
-      ctx.moveTo(s * span * 0.48, -R * 0.66);
-      ctx.lineTo(s * span * 0.56, -R * 0.88);
-      ctx.lineTo(s * span * 0.6, -R * 0.56);
-      ctx.closePath();
+      ctx.ellipse(s * R * 0.84, -R * 0.06 + flap * 0.4, R * 0.56, R * 0.28, s * -0.45, 0, TAU);
+      ctx.fillStyle = withAlpha(primary, 0.34);
       ctx.fill();
+      ctx.strokeStyle = withAlpha(WHITE, 0.78);
+      ctx.lineWidth = refinedLineWidth(R, 0.022);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(s * R * 0.68, R * 0.24 + flap * 0.2, R * 0.4, R * 0.22, s * 0.4, 0, TAU);
+      ctx.fillStyle = withAlpha(gem, 0.32);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
-    return;
   }
-
-  if (kind === 'energyWings') {
-    // Colossal 5-shard crystalline prismatic wings (Tier 12 signature silhouette).
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (const s of [-1, 1] as const) {
-      const flap = -0.12 + flapBase * 0.65;
-      ctx.save();
-      ctx.translate(s * R * 0.34, wingY - R * 0.1);
-      ctx.rotate(s * flap);
-      drawGlow(ctx, s * R * 0.92, -R * 0.35, R * 1.48, MAGENTA, 0.28 + Math.sin(time * 3.1) * 0.05);
-      drawGlow(ctx, s * R * 0.5, -R * 0.12, R * 0.88, CYAN, 0.26);
-      for (let i = 0; i < ENERGY_SHARDS.length; i++) {
-        const [sy, sl, sw] = ENERGY_SHARDS[i]!;
-        const pulse = 0.76 + 0.24 * Math.sin(time * 3.8 + i * 1.1 + s);
-        const ex = s * R * sl;
-        const ey = R * sy;
-        const g = cachedLinearGradient(ctx, `energy-wing-${i}`, 0, 0, ex, ey, [
-          [0, withAlpha(CYAN, 0.92)],
-          [0.45, withAlpha(VIOLET, 0.82)],
-          [0.85, withAlpha(MAGENTA, 0.86)],
-          [1, withAlpha(WHITE, 0.9)],
-        ]);
-        ctx.globalAlpha = pulse * 0.88;
-        ctx.beginPath();
-        ctx.moveTo(s * R * 0.06, R * 0.02 + i * R * 0.03);
-        ctx.lineTo(ex * 0.52, ey - R * sw);
-        ctx.lineTo(ex, ey);
-        ctx.lineTo(ex * 0.48, ey + R * sw * 0.82);
-        ctx.closePath();
-        ctx.fillStyle = g;
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(WHITE, 0.88);
-        ctx.lineWidth = Math.max(0.95, R * 0.026);
-        ctx.stroke();
-        // Inner crystalline spine facet.
-        ctx.strokeStyle = withAlpha(CYAN, 0.65);
-        ctx.lineWidth = Math.max(0.8, R * 0.018);
-        ctx.beginPath();
-        ctx.moveTo(s * R * 0.12, R * 0.02 + i * R * 0.03);
-        ctx.lineTo(ex * 0.94, ey);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-      ctx.restore();
-    }
-    ctx.restore();
-    return;
-  }
-  void gem;
 }
 
 function drawTail(ctx: Ctx, look: Look, sway: number): void {
-  const { R, time, primary, secondary, trail, gem, evo } = look;
+  const { evo, R, primary, secondary, gem, time } = look;
   const kind = evo.traits.tail;
-  if (kind === 'none') return;
-  ctx.save();
-  const baseY = R * 0.56;
-  if (kind === 'impTail') {
-    const w = sway * R * 0.16;
-    ctx.strokeStyle = mixHex(primary, secondary, 0.28);
-    ctx.lineWidth = Math.max(2.6, R * 0.115);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(R * 0.3, baseY);
-    ctx.bezierCurveTo(R * 0.86, baseY + R * 0.24, R * 1.18 + w, baseY - R * 0.18, R * 0.98 + w, baseY - R * 0.58);
-    ctx.stroke();
-    ctx.strokeStyle = withAlpha(trail, 0.6);
-    ctx.lineWidth = Math.max(1.0, R * 0.032);
-    ctx.stroke();
-    // Glowing heart/spade tip.
-    const tx = R * 0.98 + w;
-    const ty = baseY - R * 0.58;
-    ctx.fillStyle = mixHex(primary, VIOLET, 0.3);
-    ctx.beginPath();
-    ctx.moveTo(tx, ty - R * 0.26);
-    ctx.quadraticCurveTo(tx + R * 0.26, ty - R * 0.06, tx, ty + R * 0.16);
-    ctx.quadraticCurveTo(tx - R * 0.26, ty - R * 0.06, tx, ty - R * 0.26);
-    ctx.fill();
-    ctx.strokeStyle = withAlpha(WHITE, 0.85);
-    ctx.lineWidth = Math.max(0.95, R * 0.028);
-    ctx.stroke();
-  } else if (kind === 'catTail' || kind === 'foxTail') {
-    const w = sway * R * 0.22;
-    const fluffy = kind === 'foxTail' ? 1.25 : 1;
-    const g = cachedLinearGradient(ctx, 'cat-tail', R * 0.2, baseY, R * 1.0 + w, baseY - R * 0.8, [
-      [0, primary],
-      [0.62, mixHex(primary, EMBER, 0.25)],
-      [1, lighten(mixHex(primary, WHITE, 0.42), 0.22)],
-    ]);
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = g;
-    ctx.lineWidth = R * 0.28 * fluffy;
-    ctx.beginPath();
-    ctx.moveTo(R * 0.24, baseY);
-    ctx.bezierCurveTo(R * 0.94, baseY + R * 0.3, R * 1.28 + w * 0.4, baseY - R * 0.1, R * 1.04 + w, baseY - R * 0.68);
-    ctx.stroke();
-    ctx.strokeStyle = withAlpha(WHITE, 0.72);
-    ctx.lineWidth = R * 0.18 * fluffy;
-    ctx.beginPath();
-    ctx.moveTo(R * 1.08 + w * 0.6, baseY - R * 0.48);
-    ctx.lineTo(R * 1.04 + w, baseY - R * 0.68);
-    ctx.stroke();
-  } else if (kind === 'bunnyPuff') {
-    const puff = 1 + Math.sin(time * 4 + 1) * 0.04;
-    const cx = R * 0.5;
-    const cy = baseY + R * 0.14;
-    ctx.fillStyle = mixHex(WHITE, primary, 0.16);
-    ctx.beginPath();
-    ctx.arc(cx, cy, R * 0.24 * puff, 0, TAU);
-    ctx.arc(cx + R * 0.18, cy - R * 0.07, R * 0.17 * puff, 0, TAU);
-    ctx.arc(cx - R * 0.1, cy + R * 0.13, R * 0.16 * puff, 0, TAU);
-    ctx.fill();
-    strokeRefined(ctx, secondary, primary, R, 0.028, 0.72);
-  } else if (kind === 'dragonTail') {
-    const w = sway * R * 0.2;
-    const g = cachedLinearGradient(ctx, 'dragon-tail', R * 0.2, baseY, R * 1.35, baseY - R * 0.55, [
-      [0, mixHex(primary, secondary, 0.35)],
-      [0.55, primary],
-      [1, mixHex(primary, TOXIC, 0.45)],
-    ]);
-    ctx.strokeStyle = g;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < DRAGON_TAIL_PTS.length - 1; i++) {
-      const a = DRAGON_TAIL_PTS[i]!;
-      const b = DRAGON_TAIL_PTS[i + 1]!;
-      ctx.lineWidth = (a[2] + b[2]) * R * 0.48;
-      ctx.beginPath();
-      ctx.moveTo(R * a[0], baseY + R * a[1]);
-      ctx.quadraticCurveTo(R * (a[0] + b[0]) * 0.5, baseY + R * (a[1] + b[1]) * 0.5 - R * 0.12, R * b[0], baseY + R * b[1]);
-      ctx.stroke();
-    }
-    ctx.fillStyle = withAlpha(GOLD, 0.92);
-    for (let i = 0; i < 3; i++) {
-      const k = 0.28 + i * 0.25;
-      const sx = R * (0.3 + k * 0.84);
-      const sy = baseY + R * 0.2 * Math.sin(k * Math.PI) - R * 0.06;
-      ctx.beginPath();
-      ctx.moveTo(sx - R * 0.075, sy - R * 0.12);
-      ctx.lineTo(sx + R * 0.02, sy - R * 0.38);
-      ctx.lineTo(sx + R * 0.095, sy - R * 0.12);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, R * 1.24 + w * 0.5, baseY - R * 0.62, R * 0.34, TOXIC, 0.58);
-    ctx.restore();
-  } else if (kind === 'phoenixTail') {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 5; i++) {
-      const k = (i - 2) * 0.55;
-      const w = Math.sin(time * 4.5 + i * 1.1) * R * 0.16;
-      const tx = R * (0.58 + k * 0.34) + w;
-      const ty = baseY + R * (0.98 - Math.abs(k) * 0.2);
-      const g = cachedLinearGradient(ctx, `phoenix-tail-${i}`, R * 0.1, baseY - R * 0.1, tx, ty, [
-        [0, WHITE],
-        [0.32, GOLD],
-        [0.68, EMBER],
-        [1, withAlpha(BLOOD, 0.45)],
-      ]);
-      drawGlow(ctx, (R * 0.1 + tx) * 0.5, (baseY + ty) * 0.5, R * 0.4, i % 2 === 0 ? GOLD : EMBER, 0.32);
-      ctx.beginPath();
-      ctx.moveTo(R * 0.1 + k * R * 0.08, baseY - R * 0.08);
-      ctx.quadraticCurveTo(R * (0.62 + k * 0.28) + w, baseY + R * 0.28, tx, ty);
-      ctx.quadraticCurveTo(R * (0.36 + k * 0.22) + w * 0.6, baseY + R * 0.44, R * 0.06 + k * R * 0.07, baseY + R * 0.08);
-      ctx.closePath();
-      ctx.fillStyle = g;
-      ctx.globalAlpha = 0.85;
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = withAlpha(WHITE, 0.72);
-      ctx.lineWidth = Math.max(0.85, R * 0.022);
-      ctx.stroke();
-    }
-    ctx.restore();
-  } else if (kind === 'starTail') {
-    const w = Math.sin(time * 3.2) * R * 0.18;
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    const g = cachedLinearGradient(ctx, 'star-tail', R * 0.1, baseY, R * 1.38, baseY + R * 0.25, [
-      [0, withAlpha(CYAN, 0.92)],
-      [0.5, withAlpha(VIOLET, 0.75)],
-      [1, withAlpha(MAGENTA, 0.92)],
-    ]);
-    ctx.strokeStyle = g;
-    ctx.lineWidth = Math.max(2.6, R * 0.12);
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, baseY);
-    ctx.bezierCurveTo(R * 0.62, baseY + R * 0.34, R * 1.28 + w, baseY + R * 0.24, R * 1.36 + w, baseY - R * 0.3);
-    ctx.stroke();
-    drawGlow(ctx, R * 1.36 + w, baseY - R * 0.32, R * 0.42, MAGENTA, 0.68);
-    drawTwinkle(ctx, R * 1.36 + w, baseY - R * 0.32, R * 0.34, WHITE, 0.95, time * 1.2);
-    ctx.restore();
-  }
-  ctx.restore();
-  void gem;
-}
+  const wag = Math.sin(time * 5.8 + look.tier) * R * 0.16;
 
-function drawScarfTrail(ctx: Ctx, look: Look): void {
-  const { R, time, primary, secondary, trail, evo } = look;
-  const cat = evo.shape === 'cat';
-  const count = cat ? 1 : 2;
-  for (let i = 0; i < count; i++) {
-    const s = count === 1 ? 1 : i === 0 ? -1 : 1;
-    const w1 = Math.sin(time * 5.0 + i * 1.7) * R * 0.18;
-    const w2 = Math.sin(time * 3.9 + i * 2.1 + 1) * R * 0.26;
-    const len = cat ? 0.96 : 1.24;
-    const g = cachedLinearGradient(ctx, `scarf-trail-${i}`, 0, R * 0.1, s * R * 0.8, R * len, [
-      [0, mixHex(primary, secondary, 0.2)],
-      [0.58, mixHex(primary, secondary, 0.56)],
-      [1, darken(secondary, 0.18)],
-    ]);
+  if (kind === 'nineTail') {
+    // 9 radiant golden-ember anime fox tails fanned symmetrically.
+    for (let i = -4; i <= 4; i++) {
+      const a = i * 0.22 + wag * 0.008;
+      const tipX = Math.sin(a) * R * 1.25 + sway * 0.5;
+      const tipY = R * 0.92 + Math.cos(a) * R * 0.38;
+      ctx.beginPath();
+      ctx.moveTo(0, R * 0.48);
+      ctx.quadraticCurveTo(tipX * 0.68, R * 0.62, tipX, tipY);
+      ctx.quadraticCurveTo(tipX * 0.45 + R * 0.12, R * 0.8, 0, R * 0.54);
+      ctx.closePath();
+      ctx.fillStyle = i % 2 === 0 ? lighten(primary, 0.28) : GOLD;
+      ctx.fill();
+      outline(ctx, look, 0.02, 0.75);
+    }
+    return;
+  }
+
+  if (kind === 'foxTail' || kind === 'catTail') {
+    const thick = kind === 'foxTail' ? 0.32 : 0.16;
     ctx.beginPath();
-    ctx.moveTo(s * R * 0.3, R * 0.08);
-    ctx.bezierCurveTo(s * R * 0.62 + w1, R * 0.34, s * R * 1.14 + w2, R * 0.52, s * R * 0.88 + w2, R * len);
-    ctx.quadraticCurveTo(s * R * 0.56 + w2 * 0.6, R * (len - 0.1), s * R * 0.42 + w1 * 0.4, R * 0.72);
-    ctx.bezierCurveTo(s * R * 0.5 + w1 * 0.4, R * 0.46, s * R * 0.34, R * 0.28, s * R * 0.16, R * 0.2);
+    ctx.moveTo(0, R * 0.52);
+    ctx.bezierCurveTo(R * 0.56 + wag, R * 0.84, R * 1.05 + wag, R * 0.42, R * 0.92 + wag, R * 0.12);
+    ctx.bezierCurveTo(R * (0.98 - thick) + wag, R * 0.4, R * 0.42 + wag * 0.4, R * 0.72, 0, R * 0.58);
     ctx.closePath();
-    ctx.fillStyle = g;
+    ctx.fillStyle = mixHex(primary, evo.traits.hairColor, 0.38);
     ctx.fill();
-    ctx.strokeStyle = withAlpha(cat ? GOLD : look.gem, 0.78);
-    ctx.lineWidth = Math.max(1.0, R * 0.032);
-    ctx.stroke();
-    ctx.strokeStyle = withAlpha(trail, 0.52);
-    ctx.lineWidth = Math.max(0.9, R * 0.025);
-    ctx.beginPath();
-    ctx.moveTo(s * R * 0.3, R * 0.18);
-    ctx.bezierCurveTo(s * R * 0.56 + w1 * 0.8, R * 0.4, s * R * 0.92 + w2 * 0.8, R * 0.56, s * R * 0.78 + w2, R * (len - 0.08));
-    ctx.stroke();
+    outline(ctx, look, 0.026, 0.85);
+    if (kind === 'foxTail') {
+      fillEllipse(ctx, R * 0.9 + wag, R * 0.16, R * 0.13, R * 0.15, WHITE, 0.4);
+    }
+    return;
   }
+
+  if (kind === 'dragonTail' || kind === 'phoenixTail' || kind === 'starTail') {
+    ctx.beginPath();
+    ctx.moveTo(-R * 0.12, R * 0.52);
+    ctx.quadraticCurveTo(R * 0.62 + wag, R * 0.92, R * 1.08 + wag, R * 0.48);
+    ctx.quadraticCurveTo(R * 0.64 + wag * 0.6, R * 0.68, R * 0.12, R * 0.52);
+    ctx.closePath();
+    ctx.fillStyle = kind === 'starTail' ? gem : kind === 'phoenixTail' ? GOLD : primary;
+    ctx.fill();
+    outline(ctx, look, 0.024, 0.82);
+    return;
+  }
+
+  // Imp devil tail.
+  ctx.strokeStyle = secondary;
+  ctx.lineWidth = refinedLineWidth(R, 0.045);
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, R * 0.54);
+  ctx.bezierCurveTo(R * 0.48, R * 0.88, R * 0.88 + wag, R * 0.56, R * 0.76 + wag, R * 0.28);
+  ctx.stroke();
+  ctx.fillStyle = gem;
+  ctx.beginPath();
+  diamondPath(ctx, R * 0.76 + wag, R * 0.26, R * 0.1, R * 0.12);
+  ctx.fill();
 }
 
-// ── Torso + detailed material outfits ────────────────────────────────────────
+// ── Neck, articulated arms, shoulders & tailored anime outfits ───────────────
 export function drawOutfit(ctx: Ctx, look: Look): void {
-  const { R, primary, secondary, gem, trail, evo, time } = look;
+  const { evo, R, primary, secondary, gem, moving, runPhase, time } = look;
   const shape = evo.shape;
-  const cy = R * 0.43;
+  const prog = tierProgress(look.tier);
+  const skin = animeSkinPalette(primary, secondary);
 
-  // Stubby articulated arms with subtle metallic/cloth shading.
-  for (const s of [-1, 1] as const) {
-    const swing = look.moving ? Math.sin(look.runPhase + (s < 0 ? 0 : Math.PI)) * R * 0.09 : 0;
-    const ax = s * R * 0.58;
-    const ay = R * 0.27 + swing;
-    const armCol = shape === 'knight' || shape === 'holyKnight' || shape === 'god' ? mixHex(primary, secondary, 0.38)
-      : shape === 'samurai' ? mixHex(primary, secondary, 0.44)
-      : shape === 'reaper' || shape === 'assassin' ? darken(secondary, 0.08)
-      : primary;
-    ctx.fillStyle = armCol;
-    ctx.beginPath();
-    ctx.ellipse(ax, ay, R * 0.18, R * 0.14, s * 0.45, 0, TAU);
-    ctx.fill();
-    strokeRefined(ctx, secondary, primary, R, 0.032, 0.86);
-    ctx.fillStyle = shape === 'knight' || shape === 'holyKnight' ? withAlpha(mixHex(GOLD, WHITE, 0.35), 0.82) : withAlpha(lighten(primary, 0.4), 0.55);
-    ctx.beginPath();
-    ctx.ellipse(ax + s * R * 0.03, ay + R * 0.03, R * 0.085, R * 0.072, 0, 0, TAU);
-    ctx.fill();
-  }
-
-  // Sculpted torso base (top-left key light → deep bottom-right shade).
-  const bodyGrad = cachedRadialGradient(ctx, `body-${shape}`, -R * 0.22, R * 0.12, R * 0.06, 0, cy, R * 0.86, [
-    [0, lighten(primary, 0.38)],
-    [0.48, primary],
-    [0.86, mixHex(primary, secondary, 0.52)],
-    [1, darken(secondary, 0.25)],
+  // Delicate anime neck connecting head/chin cleanly to the collarbone.
+  const neckGrad = cachedLinearGradient(ctx, `neck-${look.tier}`, 0, -R * 0.08, 0, R * 0.18, [
+    [0, skin.shadow],
+    [1, skin.base],
   ]);
   ctx.beginPath();
-  ctx.ellipse(0, cy, R * 0.56, R * 0.45, 0, 0, TAU);
-  ctx.fillStyle = bodyGrad;
+  ctx.roundRect(-R * 0.13, -R * 0.09, R * 0.26, R * 0.24, R * 0.06);
+  ctx.fillStyle = neckGrad;
   ctx.fill();
-  strokeRefined(ctx, secondary, primary, R, 0.038, 0.88);
-  // Subtle lower-right rim reflection from the floor aura.
-  drawSpecularArc(ctx, 0, cy, R * 0.52, R * 0.41, 0.22 * Math.PI, 0.62 * Math.PI, R * 0.028, 0.34, trail);
+  outline(ctx, look, 0.024, 0.78);
 
-  switch (shape) {
-    case 'imp': {
-      fillEllipse(ctx, 0, cy + R * 0.05, R * 0.34, R * 0.28, withAlpha(lighten(gem, 0.28), 0.46));
-      fillEllipse(ctx, -R * 0.12, cy - R * 0.16, R * 0.18, R * 0.07, withAlpha(WHITE, 0.28), -0.32);
-      // Little glowing heart/diamond brooch at collar.
-      ctx.fillStyle = gem;
-      ctx.beginPath();
-      diamondPath(ctx, 0, R * 0.18, R * 0.065, R * 0.085);
-      ctx.fill();
-      break;
+  // Articulated left off-hand arm (swings subtly while running) + right weapon shoulder cap.
+  const armSwing = moving ? Math.sin(runPhase) * R * 0.07 : Math.sin(time * 2.5) * R * 0.02;
+  const sleeveCol = mixHex(primary, secondary, 0.42);
+  for (const side of [-1, 1] as const) {
+    const ax = side * R * 0.54;
+    const ay = R * 0.16 + (side < 0 ? armSwing : -armSwing * 0.4);
+    // Sleeve / upper arm.
+    ctx.beginPath();
+    ctx.ellipse(ax * 0.92, ay + R * 0.12, R * 0.13, R * 0.2, side * 0.28, 0, TAU);
+    ctx.fillStyle = sleeveCol;
+    ctx.fill();
+    outline(ctx, look, 0.024, 0.85);
+    // Left bare/gloved hand (right hand holds weapon and is drawn over hilt in drawPlayer).
+    if (side < 0) {
+      fillEllipse(ctx, ax * 1.02, ay + R * 0.28, R * 0.095, R * 0.095, look.tier >= 10 ? gem : skin.mid);
+      outline(ctx, look, 0.022, 0.84);
     }
-    case 'cat': {
-      fillEllipse(ctx, 0, cy + R * 0.05, R * 0.34, R * 0.28, withAlpha(mixHex(WHITE, primary, 0.18), 0.84));
-      ctx.strokeStyle = mixHex(primary, BLOOD, 0.38);
-      ctx.lineWidth = Math.max(2.0, R * 0.08);
+  }
+
+  // Heroic anime torso (defined shoulders, V-taper waist, flared skirt/tassets/coat).
+  const shW = R * (0.48 + prog * 0.04);
+  const waistW = R * 0.27;
+  const hemW = R * (0.46 + (shape === 'miko' || shape === 'kitsuneEmpress' || shape === 'idol' || shape === 'mage' ? 0.12 : 0.04));
+  const hemY = shape === 'god' || shape === 'celestial' || shape === 'overlord' ? R * 0.72 : R * 0.66;
+
+  const torsoGrad = cachedLinearGradient(ctx, `torso-${shape}-${look.tier}`, -shW, R * 0.02, shW, hemY, [
+    [0, lighten(primary, 0.26)],
+    [0.48, primary],
+    [1, darken(mixHex(primary, secondary, 0.6), 0.24)],
+  ]);
+
+  // Sculpted upper torso + armor cuirass / anime tunic.
+  ctx.beginPath();
+  ctx.moveTo(-shW, R * 0.05);
+  ctx.quadraticCurveTo(0, -R * 0.02, shW, R * 0.05);
+  ctx.lineTo(waistW, R * 0.36);
+  ctx.lineTo(hemW, hemY);
+  ctx.quadraticCurveTo(0, hemY + R * 0.1, -hemW, hemY);
+  ctx.lineTo(-waistW, R * 0.36);
+  ctx.closePath();
+  ctx.fillStyle = torsoGrad;
+  ctx.fill();
+  outline(ctx, look, 0.032, 0.88);
+  strokeRim(ctx, primary, R, 0.018, 0.48);
+
+  // Archetype detailing: chest V-trim, armor pauldrons, sashes, belts, shrine bows.
+  drawArchetypeDetail(ctx, look, shW, waistW, hemW, hemY);
+}
+
+function drawArchetypeDetail(
+  ctx: Ctx,
+  look: Look,
+  shW: number,
+  waistW: number,
+  hemW: number,
+  hemY: number,
+): void {
+  const { evo, R, primary, secondary, gem } = look;
+  const shape = evo.shape;
+  const isArmored = shape === 'knight' || shape === 'fencer' || shape === 'holyKnight'
+    || shape === 'samurai' || shape === 'kensei' || shape === 'shogun'
+    || shape === 'valkyrie' || shape === 'dragon' || shape === 'overlord' || shape === 'god';
+  const isRobe = shape === 'miko' || shape === 'kitsune' || shape === 'kitsuneEmpress'
+    || shape === 'mage' || shape === 'sage' || shape === 'celestial' || shape === 'phoenix';
+
+  // High collar / kimono V-lapel.
+  ctx.beginPath();
+  ctx.moveTo(-R * 0.22, R * 0.04);
+  ctx.lineTo(0, R * 0.26);
+  ctx.lineTo(R * 0.22, R * 0.04);
+  ctx.strokeStyle = isArmored ? GOLD : WHITE;
+  ctx.lineWidth = refinedLineWidth(R, 0.032);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  if (isRobe) {
+    // Obi sash / sacred waist ribbon with central ornament.
+    ctx.beginPath();
+    ctx.roundRect(-waistW * 1.1, R * 0.31, waistW * 2.2, R * 0.13, R * 0.05);
+    ctx.fillStyle = mixHex(secondary, GOLD, 0.25);
+    ctx.fill();
+    outline(ctx, look, 0.024, 0.85);
+    // Vertical hakama/robe center fold accent.
+    ctx.strokeStyle = withAlpha(gem, 0.65);
+    ctx.lineWidth = refinedLineWidth(R, 0.022);
+    ctx.beginPath();
+    ctx.moveTo(0, R * 0.44);
+    ctx.lineTo(0, hemY - R * 0.02);
+    ctx.stroke();
+  } else {
+    // Tactical belt / armored waist plate.
+    ctx.beginPath();
+    ctx.roundRect(-waistW * 1.06, R * 0.32, waistW * 2.12, R * 0.1, R * 0.04);
+    ctx.fillStyle = secondary;
+    ctx.fill();
+    outline(ctx, look, 0.022, 0.86);
+  }
+
+  // Shoulder pauldrons on knights, samurai, dragons, demon lords & cosmic gods.
+  if (isArmored || look.tier >= 10) {
+    const pCol = shape === 'holyKnight' || shape === 'valkyrie' || shape === 'god' ? GOLD : lighten(primary, 0.25);
+    for (const s of [-1, 1] as const) {
       ctx.beginPath();
-      ctx.arc(0, R * 0.04, R * 0.42, 0.12 * Math.PI, 0.88 * Math.PI);
-      ctx.stroke();
-      const bellGrad = cachedRadialGradient(ctx, 'cat-bell', -R * 0.04, R * 0.36, R * 0.02, 0, R * 0.4, R * 0.13, [
-        [0, WHITE], [0.45, GOLD], [1, darken(EMBER, 0.28)],
-      ]);
-      ctx.fillStyle = bellGrad;
-      ctx.beginPath();
-      circlePath(ctx, 0, R * 0.4, R * 0.115);
+      ctx.ellipse(s * (shW * 0.96), R * 0.08, R * 0.2, R * 0.13, s * -0.35, 0, TAU);
+      ctx.fillStyle = pCol;
       ctx.fill();
-      strokeRefined(ctx, secondary, GOLD, R, 0.024, 0.78);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.05, R * 0.42);
-      ctx.lineTo(R * 0.05, R * 0.42);
-      ctx.stroke();
-      break;
+      outline(ctx, look, 0.026, 0.88);
+      drawSpecularArc(ctx, s * (shW * 0.96), R * 0.08, R * 0.14, R * 0.08, Math.PI * 1.1, Math.PI * 1.85, R * 0.018, 0.55, WHITE);
     }
-    case 'bunny': {
-      const plate = cachedLinearGradient(ctx, 'bunny-plate', -R * 0.36, R * 0.02, R * 0.36, R * 0.62, [
-        [0, WHITE],
-        [0.45, mixHex(WHITE, primary, 0.3)],
-        [1, mixHex(primary, secondary, 0.28)],
-      ]);
-      ctx.beginPath();
-      ctx.ellipse(0, cy - R * 0.02, R * 0.38, R * 0.31, 0, 0, TAU);
-      ctx.fillStyle = plate;
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(GOLD, 0.9);
-      ctx.lineWidth = Math.max(1.2, R * 0.04);
-      ctx.stroke();
-      ctx.fillStyle = withAlpha(PINK, 0.95);
-      ctx.beginPath();
-      heartPath(ctx, 0, cy - R * 0.04, R * 0.125);
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(WHITE, 0.85);
-      ctx.lineWidth = Math.max(0.9, R * 0.024);
-      ctx.stroke();
-      ctx.strokeStyle = withAlpha(mixHex(GOLD, WHITE, 0.25), 0.9);
-      ctx.lineWidth = Math.max(1.6, R * 0.056);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.44, cy + R * 0.26);
-      ctx.quadraticCurveTo(0, cy + R * 0.4, R * 0.44, cy + R * 0.26);
-      ctx.stroke();
-      for (const s of [-1, 1] as const) {
-        ctx.fillStyle = mixHex(WHITE, primary, 0.32);
-        ctx.beginPath();
-        ctx.arc(s * R * 0.48, R * 0.07, R * 0.16, 0, TAU);
-        ctx.fill();
-        strokeRefined(ctx, secondary, primary, R, 0.028, 0.72);
-      }
-      break;
-    }
-    case 'knight': {
-      const plate = cachedLinearGradient(ctx, 'knight-plate', -R * 0.4, R * 0.0, R * 0.4, R * 0.76, [
-        [0, lighten(primary, 0.56)],
-        [0.34, primary],
-        [0.74, mixHex(primary, secondary, 0.58)],
-        [1, darken(secondary, 0.2)],
-      ]);
-      ctx.beginPath();
-      ctx.ellipse(0, cy - R * 0.02, R * 0.42, R * 0.35, 0, 0, TAU);
-      ctx.fillStyle = plate;
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(ICE, 0.84);
-      ctx.lineWidth = Math.max(1.1, R * 0.036);
-      ctx.stroke();
-      // Heraldic tabard strip.
-      ctx.fillStyle = mixHex(WHITE, trail, 0.38);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.14, R * 0.2);
-      ctx.lineTo(R * 0.14, R * 0.2);
-      ctx.lineTo(R * 0.18, R * 0.85);
-      ctx.lineTo(0, R * 0.74);
-      ctx.lineTo(-R * 0.18, R * 0.85);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(GOLD, 0.9);
-      ctx.lineWidth = Math.max(1.1, R * 0.034);
-      ctx.stroke();
-      ctx.strokeStyle = withAlpha(GOLD, 0.95);
-      ctx.lineWidth = Math.max(1.6, R * 0.056);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(0, cy - R * 0.18);
-      ctx.lineTo(0, cy + R * 0.1);
-      ctx.moveTo(-R * 0.11, cy - R * 0.05);
-      ctx.lineTo(R * 0.11, cy - R * 0.05);
-      ctx.stroke();
-      // Sculpted belt + steel pauldrons.
-      ctx.strokeStyle = darken(secondary, 0.24);
-      ctx.lineWidth = Math.max(2.0, R * 0.072);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.44, R * 0.3);
-      ctx.quadraticCurveTo(0, R * 0.42, R * 0.44, R * 0.3);
-      ctx.stroke();
-      ctx.fillStyle = GOLD;
-      roundRect(ctx, -R * 0.085, R * 0.32, R * 0.17, R * 0.12, R * 0.035);
-      ctx.fill();
-      for (const s of [-1, 1] as const) {
-        ctx.beginPath();
-        ctx.ellipse(s * R * 0.54, R * 0.03, R * 0.23, R * 0.17, s * 0.32, 0, TAU);
-        ctx.fillStyle = cachedLinearGradient(ctx, `k-paul-${s}`, s * R * 0.35, -R * 0.1, s * R * 0.72, R * 0.18, [
-          [0, lighten(primary, 0.45)], [0.55, primary], [1, secondary],
-        ]);
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(GOLD, 0.9);
-        ctx.lineWidth = Math.max(1.1, R * 0.034);
-        ctx.stroke();
-        ctx.fillStyle = withAlpha(WHITE, 0.7);
-        ctx.beginPath();
-        circlePath(ctx, s * R * 0.58, R * 0.01, R * 0.045);
-        ctx.fill();
-      }
-      break;
-    }
-    case 'assassin': {
-      const suit = cachedLinearGradient(ctx, 'assassin-suit', -R * 0.4, R * 0.0, R * 0.4, R * 0.8, [
-        [0, mixHex(primary, secondary, 0.25)],
-        [0.58, mixHex(secondary, NIGHT, 0.25)],
-        [1, darken(VOID, 0.05)],
-      ]);
-      ctx.beginPath();
-      ctx.ellipse(0, cy + R * 0.02, R * 0.44, R * 0.37, 0, 0, TAU);
-      ctx.fillStyle = suit;
-      ctx.fill();
-      strokeRefined(ctx, secondary, primary, R, 0.032, 0.88);
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = withAlpha(gem, 0.86);
-      ctx.lineWidth = Math.max(1.6, R * 0.052);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.34, R * 0.1);
-      ctx.lineTo(R * 0.32, R * 0.52);
-      ctx.moveTo(R * 0.34, R * 0.1);
-      ctx.lineTo(-R * 0.32, R * 0.52);
-      ctx.stroke();
-      ctx.strokeStyle = withAlpha(WHITE, 0.48);
-      ctx.lineWidth = Math.max(0.9, R * 0.022);
-      ctx.stroke();
-      ctx.strokeStyle = mixHex(primary, MAGENTA, 0.3);
-      ctx.lineWidth = Math.max(2.2, R * 0.088);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.44, R * 0.5);
-      ctx.quadraticCurveTo(0, R * 0.64, R * 0.44, R * 0.5);
-      ctx.stroke();
-      ctx.fillStyle = GOLD;
-      ctx.beginPath();
-      diamondPath(ctx, 0, R * 0.58, R * 0.09, R * 0.12);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(R * 0.5, R * 0.05, R * 0.2, R * 0.15, 0.38, 0, TAU);
-      ctx.fillStyle = mixHex(secondary, primary, 0.42);
-      ctx.fill();
-      strokeRefined(ctx, secondary, primary, R, 0.03, 0.88);
-      break;
-    }
-    case 'samurai': {
-      for (let i = 0; i < 3; i++) {
-        const y = R * (0.12 + i * 0.17);
-        const w = R * (0.42 + i * 0.044);
-        const col = i % 2 === 0 ? mixHex(primary, secondary, 0.28) : mixHex(primary, secondary, 0.52);
-        ctx.beginPath();
-        ctx.ellipse(0, y + R * 0.14, w, R * 0.18, 0, 0, Math.PI);
-        ctx.fillStyle = col;
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(GOLD, 0.85);
-        ctx.lineWidth = Math.max(1.1, R * 0.034);
-        ctx.stroke();
-        ctx.fillStyle = withAlpha(GOLD, 0.9);
-        for (let k = -2; k <= 2; k++) {
-          ctx.beginPath();
-          circlePath(ctx, k * R * 0.14, y + R * 0.23, R * 0.028);
-          ctx.fill();
-        }
-      }
-      ctx.strokeStyle = mixHex(GOLD, EMBER, 0.25);
-      ctx.lineWidth = Math.max(2.2, R * 0.088);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.42, R * 0.26);
-      ctx.quadraticCurveTo(0, R * 0.36, R * 0.42, R * 0.26);
-      ctx.stroke();
-      ctx.fillStyle = mixHex(GOLD, WHITE, 0.32);
-      ctx.beginPath();
-      ctx.arc(0, R * 0.32, R * 0.08, 0, TAU);
-      ctx.fill();
-      for (const s of [-1, 1] as const) {
-        ctx.save();
-        ctx.translate(s * R * 0.56, R * 0.06);
-        ctx.rotate(s * 0.22);
-        ctx.fillStyle = mixHex(primary, secondary, 0.32);
-        ctx.beginPath();
-        ctx.moveTo(-R * 0.12, -R * 0.09);
-        ctx.lineTo(R * 0.16, -R * 0.05);
-        ctx.lineTo(R * 0.21, R * 0.42);
-        ctx.lineTo(-R * 0.1, R * 0.4);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(GOLD, 0.92);
-        ctx.lineWidth = Math.max(1.1, R * 0.034);
-        ctx.stroke();
-        ctx.strokeStyle = withAlpha(darken(secondary, 0.3), 0.78);
-        ctx.lineWidth = Math.max(0.95, R * 0.028);
-        for (let k = 0; k < 2; k++) {
-          ctx.beginPath();
-          ctx.moveTo(-R * 0.1, R * (0.06 + k * 0.15));
-          ctx.lineTo(R * 0.18, R * (0.1 + k * 0.15));
-          ctx.stroke();
-        }
-        ctx.restore();
-      }
-      break;
-    }
-    case 'sage': {
-      const robe = cachedLinearGradient(ctx, 'sage-robe', -R * 0.5, R * 0.0, R * 0.5, R * 1.04, [
-        [0, lighten(primary, 0.28)],
-        [0.44, mixHex(primary, secondary, 0.34)],
-        [1, darken(secondary, 0.2)],
-      ]);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.4, R * 0.04);
-      ctx.quadraticCurveTo(-R * 0.7, R * 0.72, -R * 0.62 + Math.sin(time * 3) * R * 0.04, R * 1.06);
-      ctx.quadraticCurveTo(0, R * 1.2, R * 0.62 + Math.sin(time * 3 + 1) * R * 0.04, R * 1.06);
-      ctx.quadraticCurveTo(R * 0.7, R * 0.72, R * 0.4, R * 0.04);
-      ctx.quadraticCurveTo(0, -R * 0.12, -R * 0.4, R * 0.04);
-      ctx.closePath();
-      ctx.fillStyle = robe;
-      ctx.fill();
-      strokeRefined(ctx, secondary, primary, R, 0.036, 0.88);
-      ctx.fillStyle = withAlpha(mixHex(ICE, primary, 0.28), 0.82);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.13, R * 0.1);
-      ctx.quadraticCurveTo(-R * 0.18, R * 0.66, -R * 0.24, R * 1.03);
-      ctx.lineTo(R * 0.24, R * 1.03);
-      ctx.quadraticCurveTo(R * 0.18, R * 0.66, R * 0.13, R * 0.1);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(GOLD, 0.88);
-      ctx.lineWidth = Math.max(1.1, R * 0.034);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.6, R * 0.99);
-      ctx.quadraticCurveTo(0, R * 1.12, R * 0.6, R * 0.99);
-      ctx.stroke();
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      for (let i = 0; i < 4; i++) {
-        const sx = (i % 2 === 0 ? -1 : 1) * R * (0.24 + (i > 1 ? 0.16 : 0));
-        const sy = R * (0.34 + (i % 2) * 0.36);
-        drawTwinkle(ctx, sx, sy, R * 0.085, GOLD, 0.88, time * 0.6 + i);
-      }
-      ctx.restore();
-      for (let i = 0; i < 2; i++) {
-        ctx.fillStyle = gem;
-        ctx.beginPath();
-        diamondPath(ctx, 0, R * (0.36 + i * 0.26), R * 0.055, R * 0.075);
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(WHITE, 0.82);
-        ctx.lineWidth = Math.max(0.85, R * 0.022);
-        ctx.stroke();
-      }
-      for (const s of [-1, 1] as const) {
-        ctx.fillStyle = mixHex(primary, secondary, 0.38);
-        ctx.beginPath();
-        ctx.moveTo(s * R * 0.4, R * 0.06);
-        ctx.quadraticCurveTo(s * R * 0.86, R * 0.26, s * R * 0.78, R * 0.66);
-        ctx.quadraticCurveTo(s * R * 0.54, R * 0.56, s * R * 0.42, R * 0.36);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(GOLD, 0.82);
-        ctx.lineWidth = Math.max(1.0, R * 0.032);
-        ctx.stroke();
-      }
-      break;
-    }
-    case 'holyKnight': {
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      drawGlow(ctx, 0, cy, R * 0.85, GOLD, 0.26 + Math.sin(time * 3) * 0.04);
-      ctx.restore();
-      const plate = cachedLinearGradient(ctx, 'holy-plate', -R * 0.42, R * 0.0, R * 0.42, R * 0.8, [
-        [0, WHITE],
-        [0.34, mixHex(GOLD, WHITE, 0.52)],
-        [0.72, GOLD],
-        [1, mixHex(GOLD, secondary, 0.42)],
-      ]);
-      ctx.beginPath();
-      ctx.ellipse(0, cy - R * 0.02, R * 0.43, R * 0.36, 0, 0, TAU);
-      ctx.fillStyle = plate;
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(WHITE, 0.94);
-      ctx.lineWidth = Math.max(1.2, R * 0.038);
-      ctx.stroke();
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      drawGlow(ctx, 0, cy - R * 0.04, R * 0.32, CYAN, 0.55);
-      ctx.restore();
-      ctx.fillStyle = WHITE;
-      roundRect(ctx, -R * 0.05, cy - R * 0.22, R * 0.1, R * 0.38, R * 0.04);
-      ctx.fill();
-      roundRect(ctx, -R * 0.14, cy - R * 0.1, R * 0.28, R * 0.1, R * 0.04);
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(CYAN, 0.9);
-      ctx.lineWidth = Math.max(1.0, R * 0.028);
-      roundRect(ctx, -R * 0.05, cy - R * 0.22, R * 0.1, R * 0.38, R * 0.04);
-      ctx.stroke();
-      ctx.strokeStyle = withAlpha(CYAN, 0.82);
-      ctx.lineWidth = Math.max(1.6, R * 0.052);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.38, R * 0.32);
-      ctx.lineTo(R * 0.38, R * 0.48);
-      ctx.stroke();
-      for (const s of [-1, 1] as const) {
-        ctx.beginPath();
-        ctx.ellipse(s * R * 0.54, R * 0.02, R * 0.24, R * 0.17, s * 0.28, 0, TAU);
-        ctx.fillStyle = mixHex(GOLD, WHITE, 0.35);
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(WHITE, 0.95);
-        ctx.lineWidth = Math.max(1.1, R * 0.032);
-        ctx.stroke();
-        ctx.fillStyle = withAlpha(WHITE, 0.88);
-        ctx.beginPath();
-        ctx.moveTo(s * R * 0.7, R * 0.0);
-        ctx.quadraticCurveTo(s * R * 1.0, -R * 0.22, s * R * 1.06, R * 0.02);
-        ctx.quadraticCurveTo(s * R * 0.88, R * 0.02, s * R * 0.72, R * 0.14);
-        ctx.closePath();
-        ctx.fill();
-      }
-      break;
-    }
-    case 'reaper': {
-      const robe = cachedLinearGradient(ctx, 'reaper-robe', 0, R * 0.0, 0, R * 0.96, [
-        [0, mixHex(secondary, primary, 0.32)],
-        [0.52, secondary],
-        [1, darken(secondary, 0.48)],
-      ]);
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.4, R * 0.02);
-      ctx.quadraticCurveTo(-R * 0.62, R * 0.5, -R * 0.5, R * 0.96);
-      ctx.quadraticCurveTo(0, R * 1.06, R * 0.5, R * 0.96);
-      ctx.quadraticCurveTo(R * 0.62, R * 0.5, R * 0.4, R * 0.02);
-      ctx.quadraticCurveTo(0, -R * 0.14, -R * 0.4, R * 0.02);
-      ctx.closePath();
-      ctx.fillStyle = robe;
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(primary, 0.6);
-      ctx.lineWidth = Math.max(1.1, R * 0.032);
-      ctx.stroke();
-      ctx.strokeStyle = withAlpha(ICE, 0.52);
-      ctx.lineWidth = Math.max(1.0, R * 0.03);
-      for (let i = 0; i < 2; i++) {
-        ctx.beginPath();
-        ctx.moveTo(-R * 0.22, R * (0.44 + i * 0.17));
-        ctx.quadraticCurveTo(0, R * (0.52 + i * 0.17), R * 0.22, R * (0.44 + i * 0.17));
-        ctx.stroke();
-      }
-      ctx.fillStyle = mixHex(ICE, WHITE, 0.36);
-      ctx.beginPath();
-      ctx.ellipse(0, R * 0.2, R * 0.145, R * 0.125, 0, 0, TAU);
-      ctx.fill();
-      strokeRefined(ctx, secondary, primary, R, 0.026, 0.85);
-      ctx.fillStyle = primary;
-      ctx.beginPath();
-      circlePath(ctx, -R * 0.052, R * 0.19, R * 0.036);
-      circlePath(ctx, R * 0.052, R * 0.19, R * 0.036);
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(GOLD, 0.72);
-      ctx.lineWidth = Math.max(1.0, R * 0.028);
-      for (const s of [-1, 1] as const) {
-        ctx.beginPath();
-        ctx.moveTo(s * R * 0.16, R * 0.16);
-        ctx.quadraticCurveTo(s * R * 0.32, R * 0.08, s * R * 0.44, R * 0.14);
-        ctx.stroke();
-      }
-      break;
-    }
-    case 'dragon': {
-      const plateCol = mixHex(gem, WHITE, 0.32);
-      for (let i = 0; i < 3; i++) {
-        const w = R * (0.33 - i * 0.042);
-        const y = R * (0.26 + i * 0.2);
-        ctx.fillStyle = withAlpha(plateCol, 0.88 - i * 0.08);
-        roundRect(ctx, -w, y, w * 2, R * 0.16, R * 0.08);
-        ctx.fill();
-        strokeRefined(ctx, secondary, primary, R, 0.024, 0.7);
-      }
-      for (const s of [-1, 1] as const) {
-        for (let i = 0; i < 2; i++) {
-          ctx.fillStyle = mixHex(primary, secondary, 0.22 + i * 0.22);
-          ctx.beginPath();
-          ctx.ellipse(s * R * (0.42 + i * 0.11), R * (0.14 + i * 0.22), R * 0.12, R * 0.16, s * 0.4, 0, TAU);
-          ctx.fill();
-          strokeRefined(ctx, secondary, primary, R, 0.026, 0.85);
-        }
-      }
-      ctx.fillStyle = gem;
-      ctx.beginPath();
-      diamondPath(ctx, 0, cy - R * 0.05, R * 0.1, R * 0.14);
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(WHITE, 0.88);
-      ctx.lineWidth = Math.max(0.95, R * 0.026);
-      ctx.stroke();
-      break;
-    }
-    case 'phoenix': {
-      for (let layer = 2; layer >= 0; layer--) {
-        const len = R * (0.58 + layer * 0.2);
-        const cnt = 5 + layer;
-        const c = PHOENIX_COLS[layer]!;
-        const g = cachedLinearGradient(ctx, `phoenix-skirt-${layer}`, 0, R * 0.16, 0, len + R * 0.2, [
-          [0, c[0]!],
-          [0.58, c[1]!],
-          [1, withAlpha(WHITE, 0.86)],
-        ]);
-        for (let i = 0; i < cnt; i++) {
-          const k = (i / (cnt - 1)) * 2 - 1;
-          const a = k * 0.74 + Math.sin(time * 3.4 + i * 1.1 + layer) * 0.045;
-          const fl = len * (0.82 + 0.2 * Math.cos(k * 1.2)) - layer * R * 0.09;
-          const bx = k * R * 0.14;
-          const by = R * 0.28;
-          const tx = bx + Math.sin(a) * fl;
-          const ty = by + Math.cos(a) * fl;
-          const nx = Math.cos(a) * R * (0.14 - layer * 0.015);
-          const ny = -Math.sin(a) * R * (0.14 - layer * 0.015);
-          ctx.beginPath();
-          ctx.moveTo(bx - nx * 0.4, by - ny * 0.4);
-          ctx.quadraticCurveTo((bx + tx) * 0.5 - nx, (by + ty) * 0.5 - ny, tx, ty);
-          ctx.quadraticCurveTo((bx + tx) * 0.5 + nx, (by + ty) * 0.5 + ny, bx + nx * 0.4, by + ny * 0.4);
-          ctx.closePath();
-          ctx.fillStyle = g;
-          ctx.globalAlpha = 0.92 - layer * 0.06;
-          ctx.fill();
-          ctx.strokeStyle = withAlpha(WHITE, 0.65);
-          ctx.lineWidth = Math.max(0.85, R * 0.022);
-          ctx.stroke();
-        }
-      }
-      ctx.globalAlpha = 1;
-      const bod = cachedLinearGradient(ctx, 'phoenix-bodice', 0, R * 0.02, 0, R * 0.44, [
-        [0, mixHex(primary, EMBER, 0.3)],
-        [0.58, primary],
-        [1, EMBER],
-      ]);
-      ctx.beginPath();
-      ctx.ellipse(0, R * 0.24, R * 0.38, R * 0.26, 0, 0, TAU);
-      ctx.fillStyle = bod;
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(GOLD, 0.95);
-      ctx.lineWidth = Math.max(1.2, R * 0.038);
-      ctx.stroke();
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      drawGlow(ctx, 0, R * 0.24, R * 0.32, GOLD, 0.56 + Math.sin(time * 5) * 0.1);
-      drawTwinkle(ctx, 0, R * 0.24, R * 0.18, WHITE, 0.95, time * 0.6);
-      ctx.restore();
-      for (const s of [-1, 1] as const) {
-        ctx.fillStyle = mixHex(GOLD, WHITE, 0.38);
-        ctx.beginPath();
-        ctx.ellipse(s * R * 0.5, R * 0.1, R * 0.22, R * 0.125, s * 0.5, 0, TAU);
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(WHITE, 0.85);
-        ctx.lineWidth = Math.max(0.95, R * 0.026);
-        ctx.stroke();
-      }
-      break;
-    }
-    case 'god': {
-      const plate = cachedLinearGradient(ctx, 'god-plate', -R * 0.44, R * 0.0, R * 0.44, R * 0.82, [
-        [0, mixHex(VIOLET, primary, 0.48)],
-        [0.4, mixHex(secondary, VIOLET, 0.38)],
-        [0.8, darken(secondary, 0.28)],
-        [1, darken(VOID, 0.1)],
-      ]);
-      ctx.beginPath();
-      ctx.ellipse(0, cy - R * 0.02, R * 0.45, R * 0.37, 0, 0, TAU);
-      ctx.fillStyle = plate;
-      ctx.fill();
-      ctx.strokeStyle = withAlpha(CYAN, 0.92);
-      ctx.lineWidth = Math.max(1.3, R * 0.04);
-      ctx.stroke();
-      ctx.strokeStyle = withAlpha(MAGENTA, 0.9);
-      ctx.lineWidth = Math.max(1.1, R * 0.036);
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(-R * 0.34, R * 0.12);
-      ctx.lineTo(0, R * 0.04);
-      ctx.lineTo(R * 0.34, R * 0.12);
-      ctx.moveTo(-R * 0.3, R * 0.42);
-      ctx.quadraticCurveTo(0, R * 0.58, R * 0.3, R * 0.42);
-      ctx.stroke();
-      ctx.strokeStyle = withAlpha(CYAN, 0.92);
-      ctx.lineWidth = Math.max(1.0, R * 0.03);
-      ctx.beginPath();
-      ctx.moveTo(0, R * 0.04);
-      ctx.lineTo(0, R * 0.54);
-      ctx.stroke();
-      ctx.save();
-      ctx.globalCompositeOperation = 'lighter';
-      const pulse = 0.72 + Math.sin(time * 4) * 0.18;
-      drawGlow(ctx, 0, cy - R * 0.04, R * 0.46, MAGENTA, 0.56 * pulse);
-      drawGlow(ctx, 0, cy - R * 0.04, R * 0.22, CYAN, 0.78);
-      drawTwinkle(ctx, 0, cy - R * 0.04, R * 0.2, WHITE, 0.98, time * 0.8);
-      ctx.restore();
-      for (const s of [-1, 1] as const) {
-        ctx.save();
-        ctx.globalCompositeOperation = 'lighter';
-        drawGlow(ctx, s * R * 0.58, R * 0.04, R * 0.32, s < 0 ? CYAN : MAGENTA, 0.65);
-        ctx.restore();
-        ctx.beginPath();
-        ctx.ellipse(s * R * 0.56, R * 0.04, R * 0.22, R * 0.165, s * 0.3, 0, TAU);
-        ctx.fillStyle = mixHex(secondary, primary, 0.42);
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(GOLD, 0.95);
-        ctx.lineWidth = Math.max(1.1, R * 0.034);
-        ctx.stroke();
-        ctx.fillStyle = s < 0 ? CYAN : MAGENTA;
-        ctx.beginPath();
-        circlePath(ctx, s * R * 0.56, R * 0.04, R * 0.072);
-        ctx.fill();
-        ctx.strokeStyle = withAlpha(WHITE, 0.92);
-        ctx.lineWidth = Math.max(0.9, R * 0.024);
-        ctx.stroke();
-      }
-      break;
-    }
+  }
+
+  // Chest spirit gem / core emblem.
+  const gemR = R * (0.095 + tierProgress(look.tier) * 0.04);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  drawGlow(ctx, 0, R * 0.2, gemR * 2.4, gem, 0.5);
+  ctx.restore();
+  ctx.fillStyle = gem;
+  ctx.beginPath();
+  diamondPath(ctx, 0, R * 0.2, gemR * 0.85, gemR * 1.15);
+  ctx.fill();
+  outline(ctx, look, 0.02, 0.84);
+
+  // Subtle hem highlight band on idol/mage/valkyrie/god coats.
+  if (shape === 'idol' || shape === 'valkyrie' || shape === 'celestial' || shape === 'god') {
+    ctx.strokeStyle = withAlpha(WHITE, 0.65);
+    ctx.lineWidth = refinedLineWidth(R, 0.022);
+    ctx.beginPath();
+    ctx.moveTo(-hemW * 0.92, hemY - R * 0.04);
+    ctx.quadraticCurveTo(0, hemY + R * 0.05, hemW * 0.92, hemY - R * 0.04);
+    ctx.stroke();
   }
 }
 
-// ── Front accessories: translucent shield, crystals, celestial rings ─────────
+// ── Front layer: shields, orbiting crystals & subtle atmospheric motes ────────
 export function drawFront(ctx: Ctx, look: Look): void {
-  const { R, time, evo, primary, gem } = look;
+  const { evo, R, primary, gem, time } = look;
+  const prog = tierProgress(look.tier);
+
+  // Off-hand translucent energy shield for Miko / Blader / Paladin / Valkyrie.
   if (evo.traits.shield) {
-    const sx = -R * 0.76;
-    const sy = R * 0.28 + Math.sin(time * 3 + 1) * R * 0.03;
+    const sx = -R * 0.68;
+    const sy = R * 0.22;
+    const sr = R * 0.29;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, sx, sy, R * 0.72, CYAN, 0.28 + Math.sin(time * 4) * 0.05);
+    drawGlow(ctx, sx, sy, sr * 1.45, gem, 0.42);
     ctx.restore();
-    const sg = cachedRadialGradient(ctx, 'bunny-shield', sx - R * 0.12, sy - R * 0.12, R * 0.02, sx, sy, R * 0.42, [
-      [0, withAlpha(WHITE, 0.58)],
-      [0.48, withAlpha(CYAN, 0.34)],
-      [1, withAlpha(VIOLET, 0.42)],
+    const sGrad = cachedRadialGradient(ctx, `shield-${look.tier}`, sx - sr * 0.2, sy - sr * 0.2, sr * 0.05, sx, sy, sr, [
+      [0, WHITE],
+      [0.45, withAlpha(gem, 0.85)],
+      [1, withAlpha(primary, 0.52)],
     ]);
     ctx.beginPath();
-    ctx.arc(sx, sy, R * 0.4, 0, TAU);
-    ctx.fillStyle = sg;
+    ctx.arc(sx, sy, sr, 0, TAU);
+    ctx.fillStyle = sGrad;
     ctx.fill();
-    ctx.strokeStyle = withAlpha(ICE, 0.92);
-    ctx.lineWidth = Math.max(1.5, R * 0.048);
+    ctx.strokeStyle = lineColor(look.secondary, gem, 0.85);
+    ctx.lineWidth = refinedLineWidth(R, 0.032);
     ctx.stroke();
-    ctx.strokeStyle = withAlpha(WHITE, 0.72);
-    ctx.lineWidth = Math.max(1.0, R * 0.028);
-    ctx.beginPath();
-    ctx.arc(sx, sy, R * 0.28, time * 0.8, time * 0.8 + Math.PI * 1.35);
-    ctx.stroke();
-    ctx.fillStyle = withAlpha(WHITE, 0.96);
-    ctx.beginPath();
-    starPath(ctx, sx, sy, 5, R * 0.15, R * 0.062, time * 0.4);
-    ctx.fill();
   }
+
+  // Orbiting arcane crystals / stardust motes.
   if (evo.traits.orbitingMotes) {
+    const count = look.tier >= 25 ? 5 : 4;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 3; i++) {
-      const a = time * (1.2 + i * 0.18) + (i * TAU) / 3;
-      const mx = Math.cos(a) * R * 1.18;
-      const my = -R * 0.15 + Math.sin(a) * R * 0.48;
-      const bob = Math.sin(time * 3 + i * 2) * R * 0.06;
-      drawGlow(ctx, mx, my + bob, R * 0.36, i % 2 ? gem : CYAN, 0.72);
-      ctx.save();
-      ctx.translate(mx, my + bob);
-      ctx.rotate(a * 0.55);
+    for (let i = 0; i < count; i++) {
+      const a = time * 2.1 + (i * TAU) / count;
+      const mx = Math.cos(a) * R * (1.02 + prog * 0.14);
+      const my = Math.sin(a) * R * 0.45 - R * 0.08;
+      drawGlow(ctx, mx, my, R * 0.22, gem, 0.52);
+      ctx.fillStyle = WHITE;
       ctx.beginPath();
-      diamondPath(ctx, 0, 0, R * 0.095, R * 0.18);
-      ctx.fillStyle = i === 1 ? GOLD : ICE;
+      diamondPath(ctx, mx, my, R * 0.075, R * 0.12);
       ctx.fill();
-      ctx.strokeStyle = withAlpha(WHITE, 0.95);
-      ctx.lineWidth = Math.max(0.9, R * 0.024);
-      ctx.stroke();
-      ctx.restore();
     }
     ctx.restore();
   }
-  if (evo.shape === 'god') {
+
+  // Light foreground particles according to aura kind.
+  const aura = evo.traits.aura;
+  if (aura === 'petal') {
+    for (let i = 0; i < PETALS.length; i++) {
+      const p = PETALS[i]!;
+      const a = p.angle + time * 0.65;
+      const px = Math.cos(a) * R * p.dist;
+      const py = Math.sin(a + p.phase) * R * 0.62 - R * 0.1;
+      fillEllipse(ctx, px, py, R * 0.085, R * 0.045, withAlpha(lighten(primary, 0.4), 0.72), p.rot + time);
+    }
+  } else if (aura === 'flame') {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 2; i++) {
-      const a = time * (0.85 + i * 0.36) + i * 1.6;
-      ctx.strokeStyle = withAlpha(i === 0 ? CYAN : MAGENTA, 0.38);
-      ctx.lineWidth = Math.max(1.1, R * 0.026);
-      ctx.setLineDash([R * 0.36, R * 0.22]);
-      ctx.beginPath();
-      ctx.ellipse(0, R * 0.54, R * (1.16 - i * 0.16), R * (0.32 - i * 0.05), a * 0.22, 0, TAU);
-      ctx.stroke();
-      ctx.setLineDash([]);
+    for (let i = 0; i < FLAME_MOTES.length; i++) {
+      const m = FLAME_MOTES[i]!;
+      const a = m.angle + time * 0.85;
+      const px = Math.cos(a) * R * m.dist;
+      const py = Math.sin(a) * R * 0.58 - Math.abs(Math.sin(time * m.speed + i)) * R * 0.35;
+      drawGlow(ctx, px, py, R * m.size * 2.1, i % 2 === 0 ? EMBER : primary, 0.46);
     }
     ctx.restore();
-  }
-  if (evo.shape === 'reaper') {
+  } else if (aura === 'galaxy') {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 3; i++) {
-      const a = time * 1.3 + i * 2.1;
-      const px = Math.cos(a) * R * 0.8;
-      const py = R * 0.72 + Math.sin(a * 1.3) * R * 0.18;
-      drawGlow(ctx, px, py, R * 0.32, i % 2 ? primary : VIOLET, 0.32);
+    for (let i = 0; i < 4; i++) {
+      const a = time * 0.9 + (i * TAU) / 4;
+      const gx = Math.cos(a) * R * 1.18;
+      const gy = Math.sin(a) * R * 0.68 - R * 0.15;
+      drawTwinkle(ctx, gx, gy, R * 0.13, i % 2 === 0 ? CYAN : MAGENTA, 0.78, time + i);
     }
     ctx.restore();
-  }
-  if (evo.shape === 'assassin') {
+  } else if (aura === 'cloud' || aura === 'mist') {
+    const col = aura === 'cloud' ? ICE : VIOLET;
+    for (let i = 0; i < 4; i++) {
+      const a = time * 0.7 + (i * TAU) / 4;
+      fillEllipse(ctx, Math.cos(a) * R * 0.92, R * 0.64 + Math.sin(a * 2) * R * 0.08, R * 0.18, R * 0.09, withAlpha(col, 0.24));
+    }
+  } else if (aura === 'fangs') {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    for (let i = 0; i < 2; i++) {
-      const a = time * 2.0 + i * Math.PI;
-      const fx = Math.cos(a) * R * 1.08;
-      const fy = R * 0.16 + Math.sin(a) * R * 0.32;
-      drawGlow(ctx, fx, fy, R * 0.24, gem, 0.58);
-      ctx.save();
-      ctx.translate(fx, fy);
-      ctx.rotate(a + Math.PI * 0.5);
-      ctx.beginPath();
-      ctx.moveTo(0, -R * 0.2);
-      ctx.quadraticCurveTo(R * 0.08, 0, 0, R * 0.16);
-      ctx.quadraticCurveTo(-R * 0.08, 0, 0, -R * 0.2);
-      ctx.fillStyle = withAlpha(i % 2 ? primary : ICE, 0.85);
-      ctx.fill();
-      ctx.restore();
+    for (const s of [-1, 1] as const) {
+      drawGlow(ctx, s * R * 0.92, R * 0.12 + Math.sin(time * 5 + s) * R * 0.14, R * 0.2, BLOOD, 0.36);
     }
     ctx.restore();
+  } else if (look.tier >= 4) {
+    // Subtle sparkle accent ring.
+    const sx = Math.cos(time * 1.6) * R * 1.05;
+    const sy = Math.sin(time * 1.6) * R * 0.6 - R * 0.2;
+    drawTwinkle(ctx, sx, sy, R * 0.11, gem, 0.68, time);
   }
 }
 
+// Re-export starPath cleanly in case external helpers use it.
+export { starPath };
 export type { EvolutionTier };

@@ -28,7 +28,9 @@ export type H2CMessage =
   | { t: 'pong'; v: number; seq: number; ts: number; now: number }
   | { t: 'error'; v: number; seq: number; code: string; message: string }
   | { t: 'notice'; v: number; seq: number; message: string; kind?: 'info' | 'warn' | 'success' }
-  | { t: 'hostLeft'; v: number; seq: number; candidates: string[]; reason?: string };
+  | { t: 'hostLeft'; v: number; seq: number; candidates: string[]; reason?: string }
+  /** Phòng chủ động đóng (VD hết 30 phút Đấu Trường Vô Tận); client dọn phiên và về menu. */
+  | { t: 'roomClosed'; v: number; seq: number; reason?: string };
 
 export type C2S_Message = C2HMessage;
 export type S2C_Message = H2CMessage;

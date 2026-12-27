@@ -2,7 +2,7 @@ import {
   BODY_RADIUS_FACTOR, EXP_CONFIG, GIANT_BLADE_ARC_MULT, GIANT_BLADE_RANGE_MULT, STEALTH_DETECT_RADIUS,
   getTierBalance, type BotTuning, type TierBalance,
 } from '../shared/balance';
-import { PYLONS, angleDiff, clamp, normAngle } from '../shared/constants';
+import { ARENA_RADIUS, PYLONS, angleDiff, clamp, normAngle } from '../shared/constants';
 import type { Rng } from '../shared/rng';
 import type { ClientInput } from '../shared/types';
 import type { BotBrain, BotWorld, SimPickup, SimPlayer } from './simTypes';
@@ -114,7 +114,7 @@ function thinkBot(
         bestNear = e;
       }
     }
-    if (d <= 1500) {
+    if (d <= ARENA_RADIUS * 0.92) {
       const score = d + Math.max(0, gap) * 160;
       if (score < bestSeekScore) {
         bestSeekScore = score;
@@ -124,7 +124,7 @@ function thinkBot(
   }
   let chosen: SimPlayer | null = bestNear ?? bestSeek;
   if (curAlive && cur && chosen && chosen.id !== cur.id && world.elapsed < brain.targetSwitchAt) {
-    if (Math.hypot(cur.x - p.x, cur.y - p.y) < 1500) chosen = cur;
+    if (Math.hypot(cur.x - p.x, cur.y - p.y) < ARENA_RADIUS * 0.92) chosen = cur;
   }
   if (chosen) {
     if (chosen.id !== brain.targetId) {
@@ -235,7 +235,7 @@ function thinkBot(
     for (const pk of world.pickups.values()) {
       if (world.stage === 'sudden-death' && Math.hypot(pk.x, pk.y) > world.safeRadius - 35) continue;
       const d = Math.hypot(pk.x - p.x, pk.y - p.y);
-      if (d > 760) continue;
+      if (d > 1150) continue;
       let w = d;
       if (pk.k === 'heal') w = lowHp ? d * 0.35 : d * 2.2;
       else if (pk.k === 'xp') w = d * 0.8;
@@ -386,7 +386,7 @@ export function updateBotInput(p: SimPlayer, world: BotWorld, dt: number): Clien
       my = dy / d;
     } else {
       const t = world.elapsed * 0.16 * tuning.orbitSpeed + brain.wanderSeed;
-      const orbitR = 430 + 150 * Math.sin(world.elapsed * 0.11 + brain.wanderSeed * 2.1);
+      const orbitR = ARENA_RADIUS * 0.36 + ARENA_RADIUS * 0.14 * Math.sin(world.elapsed * 0.11 + brain.wanderSeed * 2.1);
       const tx = Math.cos(t) * orbitR;
       const ty = Math.sin(t) * orbitR;
       const dx = tx - p.x;

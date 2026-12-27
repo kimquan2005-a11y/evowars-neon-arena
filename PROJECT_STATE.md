@@ -3,17 +3,17 @@
 > Luôn đọc file này đầu tiên khi tiếp tục phiên làm việc. Cập nhật sau mỗi giai đoạn.
 
 ## Trạng thái tổng
-- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** — đã hoàn tất đợt **makeover toàn bộ giao diện + nhân vật + đấu trường sang phong cách hoạt hình 2D / chibi anime (Ink Arcade)**: lineart màu tối hài hòa + điểm sáng specular/twinkle, menu là sân đấu sống (`MenuBackdrop`), 12 dạng chibi vẽ procedural, HUD/lobby/overlay arcade viền mực; đã commit/push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/. (Các đợt trước đã xong: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy, EXP tiêu hao / tách thân–vũ khí / mobile tự xoay ngang, chibi 12 dạng + hoạt ảnh.)
+- Giai đoạn hiện tại: **G7 — Tối ưu, QA & deploy** — hoàn tất đợt **Đấu Trường Vô Tận 30 Phút** (chế độ thứ 3, map riêng, hồi sinh 2 s giữ cấp/XP, đồng hồ 30:00, tổng kết + tự đóng phòng qua `roomClosed`) cùng đợt nâng cấp song song **30 cấp tiến hóa** (Neon Sprite → Neon Sovereign); commit/push `main` và deploy lại `gh-pages`; live: https://kimquan2005-a11y.github.io/evowars-neon-arena/. Trước đó: **makeover toàn bộ giao diện + nhân vật + đấu trường sang phong cách hoạt hình 2D / chibi anime (Ink Arcade)**; (Các đợt trước đã xong: LAN URL, chân/tay nhân vật, combo chém 3 nhát, 2 bảng màu runtime, nút toàn màn hình, PWA, script deploy, EXP tiêu hao / tách thân–vũ khí / mobile tự xoay ngang, chibi.)
 - Typecheck: **PASS** (`npm run typecheck`).
 - Build: **PASS** (`npm run build` → `dist/`, `base: './'`).
-- Smoke tests (Playwright headless Chromium):
+- Smoke tests (Playwright headless Chromium, `node tests/smoke.mjs all` → **94/94 PASS**):
   - `node tests/smoke.mjs solo` → **12/12 PASS** (lobby, vào trận, di chuyển, dash, pause, respawn chờ nút `.ready` lâu hơn do headless chậm, results, chơi lại, console sạch).
   - `node tests/smoke.mjs mobile` → **25/25 PASS** (giảm bot về 0 trong lobby — solo tự thêm 1 đối thủ tối thiểu; EXP khởi đầu 40/100 + HUD `EXP: 40/100`; tự xoay ngang, joystick đa điểm, chém/lướt, dash tốn 25 EXP bật cooldown, HUD không chồng lấn).
-  - `node tests/smoke.mjs evolve` → **19/19 PASS** (menu đủ 12 dạng Imp → Neon God; `clearBots()`/`clearPickups()` cho arena tất định; tier 1 Imp scale 1.0/HP 100/zoom 0.80; tier 2–5 Cat Spirit → Shadow Assassin scale 1.08→1.40, HP 125→230, zoom 0.77→0.73, HUD tên dạng; slash event tier 1 range 78/arc 1.92 rad → tier 5 range 114/arc 2.269 → tier 12 range 222/arc π; jump 5→8 gộp đúng 1 event `evolve {fromTier:4, tier:7, merged:3}` + banner/toast "Holy Knight"; tier 12 Neon God scale 2.2/HP 860/zoom rộng nhất; console sạch).
-  - `node tests/smoke.mjs p2p` → **15/15 PASS** (2 context PeerJS cloud thật: tạo phòng 5 ký tự, link mời, lobby 7 người, đồng bộ input/snapshot, host nhận XP lên Chibi Knight tier 4 scale 1.28/HP 190, guest thấy dạng tiến hóa + `weaponAngle` vung đúng, host rời phòng → overlay; console sạch).
-- Gallery ảnh 12 dạng (`.playwright-mcp/gallery-final.mjs`, không commit): đủ 12 dạng settled + pop-frame tiến hóa (tier 2/4/12) + slash tier 1/8/12 + dash afterimage tier 12 + jump gộp (0→4)/settled + mobile 844×390 (tier 1→4, touch=2) + mobile-dọc 390×844 (auto `.force-landscape`); **0 console error/warning**.
+  - `node tests/smoke.mjs evolve` → **19/19 PASS** (menu đủ 30 dạng Neon Sprite → Neon Sovereign; `clearBots()`/`clearPickups()` cho arena tất định; tier 1 Neon Sprite scale 1.0/HP 100/zoom 0.80; tier 2–5 Kitsune Scout → Verdant Ranger scale 1.05→1.22, HP 118→190, zoom 0.789→0.758, HUD tên dạng; slash event tier 1 range 78/arc 1.92 rad → tier 5 range 98/arc 2.094 → tier 30 range 300/arc 3.421; jump 5→8 gộp đúng 1 event `evolve {fromTier:4, tier:7, merged:3}` + banner/toast "Crimson Ronin"; tier 30 Neon Sovereign scale 2.72/HP 2980/zoom 0.523 rộng nhất; HUD `Cấp 30 · Neon Sovereign`, `portraitTier=30`, XP/EXP; console sạch).
+  - `node tests/smoke.mjs p2p` → **15/15 PASS** (2 context PeerJS cloud thật: tạo phòng 5 ký tự, link mời, lobby 7 người, đồng bộ input/snapshot, host nhận XP lên Crimson Ronin tier 8 scale 1.40/HP 298, guest thấy dạng tiến hóa + `weaponAngle` vung đúng, host rời phòng → overlay; console sạch).
+  - `node tests/smoke.mjs endless` → **23/23 PASS** (solo + P2P 2 context PeerJS: 3 chế độ + tag MAP MỚI, khóa 30:00 + luật, map endless + pickups 94, chết 3 lần [auto / Hồi sinh ngay / auto] giữ cấp 5 Verdant Ranger/XP 320/HP 190 + bất tử 1.5 s, timer 6 s → `00:06` đỏ, results endless + tự đóng về menu toast “Phòng đã đóng do hết 30 phút”; P2P guest khóa theo host, đồng hồ 2 bên lệch 0 s, kill → overlay → auto-respawn đồng bộ, timer 9 s → cả 2 `00:09` đỏ, results host #1/guest #2 khớp nhau, cả 2 tự đóng về menu; console sạch).
 - Server tùy chọn (`server/`): mã nguồn hoàn chỉnh, **chưa cài dependency / chưa smoke-test** trong phiên này.
-- Deploy: **đã deploy** — repo công khai `https://github.com/kimquan2005-a11y/evowars-neon-arena` (nhánh `main`, commit `fe0694d`), bản chạy tại `https://kimquan2005-a11y.github.io/evowars-neon-arena/` (nhánh `gh-pages` `51f5006`, build `index-CkT0iqED.js`/`index-BghqiApB.css`; kiểm tra live sau deploy bằng HTTP + Playwright: serve đúng bundle mới, menu có 12 `.evo-item` + strip "Imp → Neon God", vào solo 6 người, tier 1 Imp `scale=1`, `HP 100/100`, zoom `0.8`, HUD "Cấp 1 · Imp — Tiểu Yêu Tinh", `EXP: 40/100`, `weaponAngle` là số, 0 console error).
+- Deploy: repo công khai `https://github.com/kimquan2005-a11y/evowars-neon-arena` (nhánh `main` + `gh-pages`); build đợt này: 109 modules, `assets/index-OS-XPjNo.js` + `assets/index-Dap8ghYq.css` (`base: './'`); deploy bằng worktree tạm từ `dist/` + `.nojekyll`, sau đó kiểm tra live `https://kimquan2005-a11y.github.io/evowars-neon-arena/` bằng HTTP + Playwright (menu 30 `.evo-item` Neon Sprite → Neon Sovereign, lobby 3 chế độ, endless map + timer 30:00, console sạch).
 - Workflow `.github/workflows/deploy.yml`: giữ local, chưa push (token thiếu scope `workflow`); muốn CI tự deploy thì thêm qua GitHub UI rồi đổi Pages Source sang GitHub Actions.
 
 ## Kiến trúc tóm tắt
@@ -38,7 +38,7 @@
 - `src/network/RoomSession.ts`: lưu 48 input gần nhất (`recentInputs`), cờ `hasLocalAuthority`; sửa rò rỉ timer `armWelcome` khi join thất bại.
 - `src/network/peerjs/PeerJsAdapter.ts`: `dialHost` thử tối đa 3 lần (timeout từng lần ≥ 2.5 s), `openPeer` 9 s, `openClientPeer` retry khi trùng id hoặc broker timeout lần đầu.
 
-## Nâng cấp đã triển khai (so với bản G1–G5)
+## Nâng cấp đã triển khai (so với bản G1–G5) — ghi chú lịch sử trước đợt 30 cấp
 - **Đồ họa/hiệu năng**: glow pre-render, particle pool theo ngân sách (600 desktop / 250 mobile), nền arena prerender, DPR ≤ 2.
 - **Nhân vật chibi 12 cấp**: silhouette, giáp, cánh, sừng, hào quang, vòng nhật thực/tinh vân procedural theo `tier`; vũ khí nhiều dạng theo cấp.
 - **Cấp độ / kích thước / tầm chém / camera**: bảng 12 cấp trong `balance.ts`, camera zoom theo cấp, slash sweep theo nhóm cấp.
@@ -95,7 +95,7 @@
 - Smoke tests Playwright: `node tests/smoke.mjs solo` **12/12 PASS**, `mobile` **25/25 PASS**, `p2p` **12/12 PASS** (console sạch; mobile giảm lobby về 0 bot để bot không ngắt phép đo joystick/dash — solo tự thêm tối thiểu 1 đối thủ khi 0 bot; chờ nút hồi sinh `.ready` tới 20s vì headless chậm hơn đồng hồ thật; thêm check EXP khởi đầu 40/100 + HUD `EXP: 40/100` và lobby giảm được về 0 bot).
 - Giới hạn: headless dùng SwiftShader (~10–17 FPS) nên tốc độ/tiêu hao đo theo **tick mô phỏng** (không theo đồng hồ thực); cảm giác 60 FPS trên GPU thật chưa đo được trong môi trường này. Đoạn đóng guest → host dọn entity sau ~10s vẫn giữ `players.length = 2` trong lúc đo.
 
-## Đợt nâng cấp chibi 12 dạng tiến hóa + hoạt ảnh (đang hoàn tất)
+## Đợt nâng cấp chibi 12 dạng tiến hóa + hoạt ảnh (lịch sử — đã thay bằng 30 dạng Neon Sprite → Neon Sovereign)
 
 ### Dữ liệu & cân bằng
 - `src/shared/evolution.ts` là nguồn sự thật duy nhất: 12 dạng chibi (`shape` + `weapon` + `traits` + 4 màu primary/secondary/gem/trail + tên/title/mô tả) kèm `EvolutionProfile` (scale 1.00→2.20, attackReach 78→222px, arcDeg 110°→180°, moveSpeed 240→262, attackCooldown 0.44→0.35s, maxHp 100→860, damage 12→148, dashCooldown 1.60→1.05s, cameraZoom 1.000→0.820, xpToReach 0→4740).
@@ -118,7 +118,7 @@
 - Smoke: `evolve` **19/19 PASS**, `solo` **12/12 PASS**, `mobile` **25/25 PASS**, `p2p` **15/15 PASS** (tổng **71/71**).
 - Gallery ảnh: 12/12 dạng settled đúng scale/HP/zoom/tên HUD; pop-frame tier 2/4/12; slash tier 1/8/12; dash tier 12; jump gộp + settle; mobile ngang + dọc tự xoay; 0 console error/warning.
 
-## Đợt makeover 2D cartoon — Ink Arcade (đã hoàn tất)
+## Đợt makeover 2D cartoon — Ink Arcade (đã hoàn tất; ghi chú lịch sử trước đợt 30 cấp)
 
 Mục tiêu: thay giao diện glassmorphism / dashboard SaaS (gradient tím-xanh, `backdrop-filter`, panel 22px, nút gradient) bằng game 2D thật sự — hoạt hình chibi đầu to, viền mực, màu phẳng rực rỡ, panel arcade viền mực + bóng đổ cứng.
 
@@ -145,6 +145,32 @@ Mục tiêu: thay giao diện glassmorphism / dashboard SaaS (gradient tím-xanh
 - Ảnh chụp Playwright (`test-results/`): menu 1280×720 + HiDPI 1920×1080, lobby (avatar chibi nhuộm màu), gameplay (sàn gạch/rune/chibi cyan + slash arc), pause, death, results, 12 dạng tiến hóa, mobile dọc/ngang; live-check trước deploy xác nhận bản cũ còn trên `gh-pages`.
 - Lưu ý vận hành: Vite dev HMR reload trang khi có file trong `src/` đổi giữa lúc smoke chạy → không sửa `src/` khi đang test.
 
+## Đợt Đấu Trường Vô Tận 30 Phút + 30 cấp tiến hóa (đã hoàn tất)
+
+### Tính năng mới
+- **Chế độ `endless` — Đấu Trường Vô Tận 30 Phút**: lobby có 3 chế độ (`deathmatch`, `survival`, `endless`) qua `.seg-modes`; chọn endless hiện tag `MAP MỚI`, khóa thời lượng `30:00` (`.duration-lock`, ẩn `.chip-grid`) và hiện luật cho mọi người; guest thấy lựa chọn của host qua message `lobby` (nút chế độ bị disable). `sanitizeSettings` ép `durationSec = ENDLESS_DURATION (1800)` khi `mode === 'endless'`.
+- **Map riêng**: `ArenaMap = 'neon' | 'endless'`; `Snapshot.map` do host gửi; `Arena.ts` cache nền theo `${style}:${map}`; `paintEndlessFloor` vẽ sàn gạch kim cương tím-violet, vòng phép trung tâm `ENDLESS_RING = 760` (octagram + sao 8 cánh + lõi 16 tia), 12 bệ pha lê, 6 monolith, tường obsidian viền vàng; `MatchRenderer` theo dõi `currentMap` từ snapshot.
+- **Hồi sinh vô hạn 2 s**: chết (người/bot) không kết thúc trận; overlay `TRỞ LẠI ĐẤU TRƯỜNG` / `ĐÃ GỤC NGÃ` / note “Không mất XP hay cấp tiến hóa · Hồi sinh an toàn sau 2.0s · Bất tử 1.5s”, đếm ngược `.death-count`, nút **Hồi sinh ngay** (bật sau 0.25 s → `C2H respawn` → `RoomAuthority` → `requestRespawn`). Hồi sinh tại điểm an toàn nhất trong `ENDLESS.safeRadius = 420` (28 ứng viên, xa địch nhất, `safeEnemyDistance = 520`), đầy HP, `invuln 1.5 s`, **giữ nguyên cấp & XP** (không trừ 25%), `deaths`/`respawns` tăng; bot cũng hồi sinh 2 s. Agent/pickup dày hơn (`orbTarget 112`, `itemTarget 38`…).
+- **Đồng hồ 30 phút & tự đóng**: `formatTime` `MM:SS`; `.hud-timer` lấy từ `snap.timeLeft` (client không tự đếm), `.danger` đỏ nhấp nháy khi ≤ 60 s; notice mốc 5 phút / 1 phút; hết `00:00` → `finish()` ngay (không sudden death), khóa input chiến đấu, hiện `ResultsOverlay` endless (`.results-endless`, tiêu đề `NHÀ VÔ ĐỊCH VÔ TẬN!` / `HẠNG #N`, bảng `# | Chiến binh | Cấp tiến hóa | Kill | Hồi sinh | Thời gian | Điểm`, note tự đóng, đếm ngược `.results-count-text`; ẩn `.results-actions`/`.results-guest-note`) trong `ENDLESS.resultsCloseDelay = 6 s`; host `RoomAuthority.closeRoom('endless-time-up')` phát `H2C roomClosed` → `RoomSession.handleRoomClosed` (chờ 220 ms mới ngắt P2P để client nhận được) → `main.ts handleRoomClosed` reset HUD/input/renderer/overlay, về menu + toast “Phòng đã đóng do hết 30 phút”. Client nhận `roomClosed`/mất host đi cùng luồng, không treo.
+- **Giao thức**: `H2CMessage` thêm `roomClosed { t:'roomClosed', v, seq, reason? }`; `Snapshot` thêm `map`, `respawnDelay`; `MatchResult.respawns`; `PlayerSnapshot` dùng `deaths`, `deadFor`, `respawnIn`, `invuln`, `eliminated`, `topTier`; `GameMode` thêm `'endless'`. Debug host-only mới: `__evowars.kill(id?)`, `__evowars.setTimeLeft(sec)` (không qua mạng).
+- **30 cấp tiến hóa** (đợt WIP song song đã hoàn tất & đi cùng commit): `EVOLUTIONS` 30 dạng Neon Sprite → Neon Sovereign (scale 1.00 → 2.72, reach 78 → 300, arc 110° → 196°, HP 100 → 2980, damage 12 → 440, cameraZoom 1.000 → 0.620, tổng XP 15 880); 25 `CharacterShape`, 20 `WeaponKind`; menu strip 30 dạng, `MenuBackdrop` mặc định tầng 30; HUD/lobby/overlay dùng `getEvolution(tier)` động.
+
+### File chính
+- Shared: `src/shared/types.ts`, `constants.ts`, `balance.ts`, `protocol.ts`, `evolution.ts`.
+- Core: `src/core/simulation.ts`, `RoomAuthority.ts`, `Match.ts`, `Player.ts`, `simTypes.ts`, `Bot.ts`, `Camera.ts`.
+- Network/server: `src/network/RoomSession.ts`, `server/src/index.ts`.
+- Render: `src/render/Arena.ts`, `MatchRenderer.ts`, `chibi*.ts`, `drawPlayer.ts`, `drawWeapon.ts`, `VfxSystem.ts`, `MenuBackdrop.ts`, `chibiIcon.ts`.
+- UI/styles: `src/ui/LobbyScreen.ts`, `Hud.ts`, `Overlays.ts`, `MenuScreen.ts`, `src/styles/{hud,lobby,overlays}.css`, `src/main.ts`.
+- Tests: `tests/smoke.mjs` (cập nhật `evolve`/`p2p` theo 30 cấp; thêm `endless` 23 check solo + P2P).
+- Docs: `README.md`, `AGENTS.md`, `ARCHITECTURE.md`, `PROJECT_STATE.md`, `.opencode/skills/{game-balance,game-art-2d,game-networking}/SKILL.md`, `.opencode/commands/next-step.md`.
+
+### Kiểm chứng
+- `npm run typecheck` PASS; `npm run build` PASS (chạy lại cuối đợt).
+- Probe & smoke endless: `node tests/smoke.mjs endless` → **23/23 PASS** (solo: lobby 3 chế độ + tag MAP MỚI, khóa 30:00 + rules, map endless + timer 30:00 + pickups 94, chết 3 lần [auto, nút Hồi sinh ngay, auto] giữ nguyên tier 4/cấp 5 Verdant Ranger/XP 320/HP 190 + bất tử, đổi timer 6 s → HUD `00:06` đỏ, results endless đủ cột `3` hồi sinh + `30:00`, tự đóng về menu toast “Phòng đã đóng do hết 30 phút”; P2P 2 context PeerJS: guest lobby khóa theo host, cả 2 cùng map/timer `29:59` lệch 0 s, host kill guest → overlay + auto-respawn đồng bộ, timer 9 s → cả 2 `00:09` đỏ, results host #1/guest #2 khớp nhau, cả 2 tự đóng về menu, console sạch).
+- `node tests/smoke.mjs evolve` → **19/19 PASS** (30 dạng, Neon Sprite → Neon Sovereign, jump tier 5 → 8 gộp 1 event `evolve {fromTier:4, tier:7, merged:3}` → Crimson Ronin scale 1.40/HP 298, tier 30 scale 2.72/HP 2980/zoom 0.523 < tier 8 0.727, slash tier 30 range 300/arc 3.421, HUD `Cấp 30 · Neon Sovereign`, console sạch).
+- `node tests/smoke.mjs p2p` → **15/15 PASS** (PeerJS thật 2 context: host lên Crimson Ronin tier 8 scale 1.40/HP 298, guest thấy dạng + `weaponAngle`, host rời phòng → overlay, console sạch).
+- `node tests/smoke.mjs all` → **94/94 PASS, 0 failed** (solo 12/12, mobile 25/25, evolve 19/19, p2p 15/15, endless 23/23; console sạch mọi phase, FPS software renderer 22–46 fps chỉ tham khảo).
+
 ## Việc tiếp theo
 1. ~~Khởi tạo git repo, commit, tạo repo GitHub `kimquan2005-a11y/evowars-neon-arena`, push `main`.~~ (xong)
 2. ~~Deploy GitHub Pages và kiểm tra URL công khai.~~ (xong — nhánh `gh-pages`)
@@ -156,4 +182,4 @@ Mục tiêu: thay giao diện glassmorphism / dashboard SaaS (gradient tím-xanh
 - Headless Playwright dùng SwiftShader (≈9–20 FPS, có lúc tụt do máy bận) nên không đo được cảm giác 60 FPS thật; đã kiểm chứng bằng số liệu logic (scale/HP/zoom/range/arc/event) và ảnh chụp từng khung.
 - P2P phụ thuộc PeerJS broker công khai + STUN; mạng NAT đối xứng cần cấu hình TURN (`VITE_TURN_*`).
 - Cửa sổ Chromium headed bị Windows Application Control chặn → chỉ chạy headless.
-- `tests/smoke.mjs` dùng debug hook local host-only (`grantXp`, `clearBots`, `clearPickups`, `eventsSince`) để test tất định; không có hook nào được gửi qua mạng hay tồn tại trên server.
+- `tests/smoke.mjs` dùng debug hook local host-only (`grantXp`, `clearBots`, `clearPickups`, `eventsSince`, `kill`, `setTimeLeft`) để test tất định; không có hook nào được gửi qua mạng hay tồn tại trên server.

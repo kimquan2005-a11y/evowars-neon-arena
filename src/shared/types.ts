@@ -1,6 +1,8 @@
 /** Shared, environment-neutral types used by the browser client and the Node server. */
 
-export type GameMode = 'deathmatch' | 'survival';
+export type GameMode = 'deathmatch' | 'survival' | 'endless';
+/** Visual/logical arena layout; synced from host so every client renders the same map. */
+export type ArenaMap = 'neon' | 'endless';
 export type BotDifficulty = 'easy' | 'normal' | 'hard';
 /** Bảng màu/không khí hiển thị: Cyber Neon (mặc định) hoặc Anime Pastel. */
 export type VisualStyle = 'cyber' | 'pastel';
@@ -231,6 +233,8 @@ export interface MatchResult {
   topTier: number;
   kills: number;
   deaths: number;
+  /** Số lần hồi sinh (endless: đếm mọi lần ngã xuống rồi trở lại sàn đấu). */
+  respawns: number;
   bestCombo: number;
   xp: number;
   score: number;
@@ -242,6 +246,8 @@ export interface Snapshot {
   tick: number;
   stage: MatchStage;
   mode: GameMode;
+  /** Arena layout selected by the host from the mode (additive, clients default to 'neon'). */
+  map: ArenaMap;
   timeLeft: number;
   duration: number;
   elapsed: number;

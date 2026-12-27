@@ -1,5 +1,6 @@
 import { ARENA_RADIUS, PYLONS } from '../shared/constants';
 import { mulberry32 } from '../shared/rng';
+import type { ArenaMap } from '../shared/types';
 import {
   ABYSS, BLOOD, CYAN, DEEP, EMBER, GOLD, ICE, INK, MAGENTA, NIGHT, STONE, STONE_DARK, STONE_LIGHT,
   TOXIC, VIOLET, VISUAL_STYLE, VOID, WHITE, darken, lighten, mixHex, withAlpha,
@@ -108,6 +109,21 @@ function moteColor(i: number): string {
 function tileRuneColor(i: number): string {
   return [CYAN, VIOLET, MAGENTA, GOLD][i % 4]!;
 }
+// Bảng màu riêng cho Đấu Trường Vô Tận (phân biệt với đấu trường thường).
+function endlessRuneColor(i: number): string {
+  return [CYAN, MAGENTA, GOLD, VIOLET, ICE][i % 5]!;
+}
+function endlessCrystalColor(i: number): string {
+  return [MAGENTA, CYAN, GOLD, VIOLET, ICE][i % 5]!;
+}
+function endlessMoteColor(i: number): string {
+  return [WHITE, MAGENTA, CYAN, GOLD][i % 4]!;
+}
+
+/** Bán kính vòng phép trung tâm của Đấu Trường Vô Tận (lớn hơn đấu trường thường). */
+const ENDLESS_RING = 760;
+/** Cạnh chéo viên gạch kim cương của Đấu Trường Vô Tận. */
+const ENDLESS_TILE = 190;
 
 function circle(ctx: CanvasRenderingContext2D, x: number, y: number, r: number): void {
   ctx.beginPath();
@@ -119,8 +135,8 @@ export class ArenaRenderer {
   private readonly runes: Rune[] = [];
   private readonly crystals: Crystal[] = [];
   private readonly motes: Mote[] = [];
-  private floorCanvas: HTMLCanvasElement | null = null;
-  private floorStyle: string | null = null;
+  /** Cache nền tĩnh theo `${VISUAL_STYLE}:${map}` — mỗi map một texture 2048px. */
+  private readonly floorCache = new Map<string, HTMLCanvasElement>();
 
   constructor(seed = 0x5eed42) {
     const rng = mulberry32(seed);
@@ -179,28 +195,32 @@ export class ArenaRenderer {
     }
   }
 
-  /** Drop the cached floor texture (call after switching the visual palette). */
+  /** Drop cached floor textures (call after switching the visual palette). */
   invalidateCache(): void {
-    this.floorCanvas = null;
-    this.floorStyle = null;
+    this.floorCache.clear();
   }
 
-  private ensureFloor(): HTMLCanvasElement | null {
+  private ensureFloor(map: ArenaMap): HTMLCanvasElement | null {
     if (typeof document === 'undefined') return null;
-    if (this.floorCanvas && this.floorStyle === VISUAL_STYLE) return this.floorCanvas;
+    const key = `${VISUAL_STYLE}:${map}`;
+    const hit = this.floorCache.get(key);
+    if (hit) return hit;
     const c = document.createElement('canvas');
     c.width = FLOOR_TEX;
     c.height = FLOOR_TEX;
     const g = c.getContext('2d');
     if (!g) return null;
-    this.paintFloor(g);
-    this.floorCanvas = c;
-    this.floorStyle = VISUAL_STYLE;
+    this.paintFloor(g, map);
+    this.floorCache.set(key, c);
     return c;
   }
 
   /** Paints the whole static arena floor into the offscreen texture (world units via transform). */
-  private paintFloor(g: CanvasRenderingContext2D): void {
+  private paintFloor(g: CanvasRenderingContext2D, map: ArenaMap): void {
+    if (map === 'endless') {
+      this.paintEndlessFloor(g);
+      return;
+    }
     const rng = mulberry32(0xc0ffee);
     const R = ARENA_RADIUS;
     g.save();
@@ -554,13 +574,474 @@ export class ArenaRenderer {
     g.restore(); // texture transform
   }
 
+  /** Nền riêng Đấu Trường Vô Tận: gạch kim cương tím-vàng, vòng phép lớn, trụ pha lê khắc sàn. */
+  private paintEndlessFloor(g: CanvasRenderingContext2D): void {
+    const rng = mulberry32(0x3e3d1e55);
+    const R = ARENA_RADIUS;
+    const ring = ENDLESS_RING;
+    g.save();
+    g.scale(TEX_SCALE, TEX_SCALE);
+    g.translate(-WORLD_MIN, -WORLD_MIN);
+
+    // Vực tím sâu ngoài tường.
+    const outer = g.createLinearGradient(-WORLD_EXTENT, -WORLD_EXTENT, WORLD_EXTENT, WORLD_EXTENT);
+    outer.addColorStop(0, mixHex(INK, MAGENTA, 0.16));
+    outer.addColorStop(0.5, INK);
+    outer.addColorStop(1, mixHex(INK, VIOLET, 0.2));
+    g.fillStyle = outer;
+    g.fillRect(WORLD_MIN, WORLD_MIN, WORLD_SIZE, WORLD_SIZE);
+
+    // ── 1. Sàn gạch kim cương (xoay 45°) ─────────────────────────────────────
+    g.save();
+    circle(g, 0, 0, R);
+    g.clip();
+    g.fillStyle = mixHex(INK, VIOLET, 0.2);
+    g.fillRect(-R - 20, -R - 20, R * 2 + 40, R * 2 + 40);
+
+    g.save();
+    g.rotate(Math.PI / 4);
+    const span = R * 1.5;
+    let row = 0;
+    for (let y = -span; y < span; y += ENDLESS_TILE, row++) {
+      const off = (row & 1) * ENDLESS_TILE * 0.5;
+      for (let x = -span; x < span; x += ENDLESS_TILE) {
+        const bx = x + off;
+        const cx = bx + ENDLESS_TILE * 0.5;
+        const cy = y + ENDLESS_TILE * 0.5;
+        // Phép xoay quanh tâm bảo toàn khoảng cách nên đo trực tiếp trong hệ đã xoay.
+        const dist = Math.hypot(cx, cy);
+        if (dist > R + 80 || dist < ring - 20) continue;
+
+        const v = rng();
+        const kind = rng();
+        let base = mixHex(mixHex(ABYSS, VIOLET, 0.5), STONE_DARK, 0.28 + v * 0.46);
+        if (kind > 0.8) base = mixHex(base, MAGENTA, 0.26);
+        else if (kind > 0.64) base = mixHex(base, GOLD, 0.22);
+        else if (kind < 0.12) base = mixHex(base, CYAN, 0.2);
+        const rimK = Math.max(0, (dist - 1300) / 700);
+        base = mixHex(base, INK, rimK * 0.45);
+
+        const pad = 5;
+        const s = ENDLESS_TILE - pad * 2;
+        g.fillStyle = base;
+        g.fillRect(bx + pad, y + pad, s, s);
+        // Vát sáng/tối kiểu cel phẳng.
+        g.fillStyle = withAlpha(lighten(base, 0.28), 0.42);
+        g.fillRect(bx + pad + 6, y + pad + 6, s - 12, 6);
+        g.fillRect(bx + pad + 6, y + pad + 6, 6, s - 12);
+        g.fillStyle = withAlpha(darken(base, 0.55), 0.52);
+        g.fillRect(bx + pad + 6, y + pad + s - 12, s - 12, 6);
+        g.fillRect(bx + pad + s - 12, y + pad + 6, 6, s - 12);
+
+        if (rng() < 0.11 && dist > ring + 80) {
+          // Rune khắc chìm trên gạch.
+          const color = endlessRuneColor(Math.floor(rng() * 5));
+          g.save();
+          g.translate(cx, cy);
+          g.rotate((Math.floor(rng() * 4) * Math.PI) / 2);
+          g.fillStyle = withAlpha(INK, 0.62);
+          g.beginPath();
+          g.moveTo(0, -22);
+          g.lineTo(24, 0);
+          g.lineTo(0, 22);
+          g.lineTo(-24, 0);
+          g.closePath();
+          g.fill();
+          g.strokeStyle = withAlpha(lighten(base, 0.32), 0.5);
+          g.lineWidth = 2.6;
+          g.stroke();
+          g.strokeStyle = withAlpha(color, 0.88);
+          g.lineWidth = 3.6;
+          g.lineCap = 'round';
+          g.lineJoin = 'round';
+          g.shadowColor = color;
+          g.shadowBlur = 16;
+          this.drawGlyph(g, Math.floor(rng() * 5), 14);
+          g.shadowBlur = 0;
+          g.restore();
+        } else if (rng() < 0.05 && dist > ring + 40) {
+          // Chấm tinh tú lấp lánh.
+          g.save();
+          g.globalCompositeOperation = 'lighter';
+          g.fillStyle = withAlpha(GOLD, 0.5 + rng() * 0.34);
+          circle(g, cx, cy, 4 + rng() * 4);
+          g.fill();
+          g.restore();
+        }
+      }
+    }
+    g.restore(); // rotate
+
+    // Đường ghép hình học từ vòng phép ra tường (8 làn, vàng ↔ hồng sen).
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU + Math.PI / 8;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const laneColor = i % 2 === 0 ? GOLD : MAGENTA;
+      g.strokeStyle = withAlpha(INK, 0.66);
+      g.lineWidth = 14;
+      g.beginPath();
+      g.moveTo(c * (ring - 6), s * (ring - 6));
+      g.lineTo(c * (R - 44), s * (R - 44));
+      g.stroke();
+      g.strokeStyle = withAlpha(laneColor, 0.4);
+      g.lineWidth = 4;
+      g.beginPath();
+      g.moveTo(c * (ring + 18), s * (ring + 18));
+      g.lineTo(c * (R - 70), s * (R - 70));
+      g.stroke();
+      for (let k = 0; k < 4; k++) {
+        const rr = ring + 290 + k * 390;
+        if (rr > R - 120) break;
+        g.save();
+        g.translate(c * rr, s * rr);
+        g.rotate(a + Math.PI / 4);
+        g.fillStyle = withAlpha(INK, 0.84);
+        g.fillRect(-17, -17, 34, 34);
+        g.fillStyle = withAlpha(laneColor, 0.72);
+        g.fillRect(-9, -9, 18, 18);
+        g.fillStyle = withAlpha(WHITE, 0.55);
+        g.fillRect(-4, -4, 8, 8);
+        g.restore();
+      }
+    }
+
+    // Bóng chìm dần về rìa + viền tường đổ bóng.
+    const shade = g.createRadialGradient(0, 0, ring * 0.7, 0, 0, R);
+    shade.addColorStop(0, 'rgba(0,0,0,0)');
+    shade.addColorStop(0.6, 'rgba(9,3,26,0.18)');
+    shade.addColorStop(1, 'rgba(4,2,14,0.66)');
+    g.fillStyle = shade;
+    g.fillRect(-R, -R, R * 2, R * 2);
+
+    circle(g, 0, 0, R);
+    g.strokeStyle = withAlpha(INK, 0.68);
+    g.lineWidth = 34;
+    g.stroke();
+    g.restore(); // arena clip
+
+    // ── 2. Vòng phép trung tâm lớn (lớn hơn đấu trường thường) ────────────────
+    circle(g, 0, 0, ring + 18);
+    g.fillStyle = INK;
+    g.fill();
+    circle(g, 0, 0, ring);
+    const dais = g.createRadialGradient(-140, -170, 60, 0, 0, ring);
+    dais.addColorStop(0, lighten(mixHex(DEEP, MAGENTA, 0.24), 0.08));
+    dais.addColorStop(0.5, mixHex(ABYSS, VIOLET, 0.55));
+    dais.addColorStop(1, mixHex(NIGHT, INK, 0.3));
+    g.fillStyle = dais;
+    g.fill();
+
+    // Gờ đá nổi.
+    circle(g, 0, 0, ring - 10);
+    g.strokeStyle = withAlpha(mixHex(lighten(STONE_LIGHT, 0.18), GOLD, 0.42), 0.75);
+    g.lineWidth = 10;
+    g.stroke();
+    circle(g, 0, 0, ring - 36);
+    g.strokeStyle = withAlpha(INK, 0.82);
+    g.lineWidth = 12;
+    g.stroke();
+
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+
+    // Vành neon vàng ngoài + lõi trắng.
+    g.shadowColor = GOLD;
+    g.shadowBlur = 30;
+    circle(g, 0, 0, ring - 82);
+    g.strokeStyle = withAlpha(GOLD, 0.88);
+    g.lineWidth = 13;
+    g.stroke();
+    g.shadowBlur = 0;
+    circle(g, 0, 0, ring - 82);
+    g.strokeStyle = withAlpha(WHITE, 0.88);
+    g.lineWidth = 3.6;
+    g.stroke();
+
+    // Vành rune đứt nét hồng sen + tím.
+    g.save();
+    g.setLineDash([26, 20]);
+    circle(g, 0, 0, ring - 148);
+    g.strokeStyle = withAlpha(MAGENTA, 0.82);
+    g.lineWidth = 8;
+    g.stroke();
+    g.setLineDash([8, 24]);
+    g.lineDashOffset = 14;
+    circle(g, 0, 0, ring - 24);
+    g.strokeStyle = withAlpha(VIOLET, 0.85);
+    g.lineWidth = 9;
+    g.stroke();
+    g.restore();
+
+    // Vạch rune hướng tâm (24 vạch).
+    g.strokeStyle = withAlpha(ICE, 0.74);
+    g.lineWidth = 5;
+    g.lineCap = 'round';
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * TAU;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      g.beginPath();
+      g.moveTo(c * (ring - 214), s * (ring - 214));
+      g.lineTo(c * (i % 2 ? ring - 194 : ring - 182), s * (i % 2 ? ring - 194 : ring - 182));
+      g.stroke();
+    }
+
+    // Bát giác sao (2 hình vuông lệch 45°) + tam giác — vàng, hồng, cyan.
+    const sqR = ring - 230;
+    g.strokeStyle = withAlpha(GOLD, 0.78);
+    g.lineWidth = 6;
+    g.shadowColor = GOLD;
+    g.shadowBlur = 14;
+    polygonPath(g, SIGIL_SQUARE.map(([x, y]) => [x * sqR, y * sqR] as [number, number]));
+    g.stroke();
+    g.save();
+    g.rotate(Math.PI / 4);
+    polygonPath(g, SIGIL_SQUARE.map(([x, y]) => [x * sqR, y * sqR] as [number, number]));
+    g.stroke();
+    g.restore();
+    g.shadowBlur = 0;
+
+    const triR = ring - 360;
+    g.strokeStyle = withAlpha(MAGENTA, 0.78);
+    g.lineWidth = 6;
+    g.shadowColor = MAGENTA;
+    g.shadowBlur = 16;
+    polygonPath(g, SIGIL_TRI.map(([x, y]) => [x * triR, y * triR] as [number, number]));
+    g.stroke();
+    g.save();
+    g.rotate(Math.PI);
+    polygonPath(g, SIGIL_TRI.map(([x, y]) => [x * triR, y * triR] as [number, number]));
+    g.stroke();
+    g.restore();
+    g.shadowBlur = 0;
+
+    // Vòng trong + tâm.
+    circle(g, 0, 0, 390);
+    g.strokeStyle = withAlpha(CYAN, 0.62);
+    g.lineWidth = 9;
+    g.stroke();
+    circle(g, 0, 0, 320);
+    g.strokeStyle = withAlpha(GOLD, 0.68);
+    g.lineWidth = 6;
+    g.setLineDash([16, 13]);
+    g.stroke();
+    g.setLineDash([]);
+
+    // Hành tinh vệ tinh quanh vòng phép.
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU;
+      const px = Math.cos(a) * sqR;
+      const py = Math.sin(a) * sqR;
+      g.fillStyle = withAlpha(endlessCrystalColor(i), 0.9);
+      circle(g, px, py, 13);
+      g.fill();
+      g.fillStyle = withAlpha(WHITE, 0.8);
+      circle(g, px - 3, py - 3, 5);
+      g.fill();
+    }
+
+    const core = g.createRadialGradient(0, 0, 12, 0, 0, 252);
+    core.addColorStop(0, withAlpha(WHITE, 0.95));
+    core.addColorStop(0.22, withAlpha(GOLD, 0.68));
+    core.addColorStop(0.55, withAlpha(MAGENTA, 0.42));
+    core.addColorStop(1, withAlpha(MAGENTA, 0));
+    g.fillStyle = core;
+    circle(g, 0, 0, 252);
+    g.fill();
+
+    // Ngôi sao 16 cánh ở tâm.
+    g.fillStyle = withAlpha(WHITE, 0.8);
+    g.beginPath();
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * TAU - Math.PI / 2;
+      const rr = i % 2 === 0 ? 104 : 42;
+      const px = Math.cos(a) * rr;
+      const py = Math.sin(a) * rr;
+      if (i === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+    g.closePath();
+    g.fill();
+    g.restore();
+
+    // ── 3. Trụ pha lê khắc sàn + thạch bia (bố cục riêng) ────────────────────
+    const plinthRadius = 1260;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU + Math.PI / 12;
+      const px = Math.cos(a) * plinthRadius;
+      const py = Math.sin(a) * plinthRadius;
+      const color = endlessCrystalColor(i);
+      g.fillStyle = withAlpha(INK, 0.55);
+      g.beginPath();
+      g.ellipse(px + 8, py + 12, 50, 38, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = INK;
+      circle(g, px, py, 46);
+      g.fill();
+      const stone = g.createRadialGradient(px - 12, py - 14, 4, px, py, 40);
+      stone.addColorStop(0, lighten(mixHex(STONE, VIOLET, 0.35), 0.2));
+      stone.addColorStop(1, mixHex(STONE_DARK, INK, 0.25));
+      g.fillStyle = stone;
+      circle(g, px, py, 38);
+      g.fill();
+      circle(g, px, py, 38);
+      g.strokeStyle = withAlpha(color, 0.95);
+      g.lineWidth = 6;
+      g.stroke();
+      // Viên pha lê trên đỉnh trụ.
+      const gem: Array<[number, number]> = [[px, py - 24], [px + 19, py], [px, py + 24], [px - 19, py]];
+      fillPolygon(g, gem, color);
+      fillPolygon(g, [[px, py - 24], [px - 19, py], [px, py]], withAlpha(lighten(color, 0.5), 0.85));
+      polygonPath(g, gem);
+      g.strokeStyle = INK;
+      g.lineWidth = 6;
+      g.lineJoin = 'round';
+      g.stroke();
+    }
+
+    // 6 thạch bia cổ ở vành ngoài.
+    const monolithRadius = 1780;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + Math.PI / 6;
+      g.save();
+      g.translate(Math.cos(a) * monolithRadius, Math.sin(a) * monolithRadius);
+      g.rotate(a + Math.PI / 2);
+      g.fillStyle = withAlpha(INK, 0.6);
+      g.beginPath();
+      g.ellipse(10, 16, 52, 36, 0, 0, TAU);
+      g.fill();
+      g.fillStyle = mixHex(STONE_DARK, VIOLET, 0.38);
+      g.fillRect(-34, -50, 68, 100);
+      g.fillStyle = withAlpha(lighten(STONE_LIGHT, 0.2), 0.4);
+      g.fillRect(-28, -44, 8, 88);
+      g.strokeStyle = INK;
+      g.lineWidth = 9;
+      g.strokeRect(-34, -50, 68, 100);
+      g.save();
+      g.globalCompositeOperation = 'lighter';
+      g.strokeStyle = withAlpha(i % 2 === 0 ? GOLD : CYAN, 0.85);
+      g.lineWidth = 4.4;
+      g.lineCap = 'round';
+      g.lineJoin = 'round';
+      g.shadowColor = i % 2 === 0 ? GOLD : CYAN;
+      g.shadowBlur = 14;
+      g.translate(0, -8);
+      this.drawGlyph(g, i % 5, 20);
+      g.restore();
+      g.restore();
+    }
+
+    // ── 4. Lối đi + tường ngoài (obsidian tím, viền vàng-ngọc) ───────────────
+    g.strokeStyle = INK;
+    g.lineWidth = 74;
+    circle(g, 0, 0, R - 8);
+    g.stroke();
+    g.strokeStyle = mixHex(mixHex(STONE_DARK, VIOLET, 0.32), INK, 0.18);
+    g.lineWidth = 56;
+    circle(g, 0, 0, R - 8);
+    g.stroke();
+    g.strokeStyle = withAlpha(mixHex(lighten(STONE_LIGHT, 0.2), GOLD, 0.36), 0.55);
+    g.lineWidth = 6;
+    circle(g, 0, 0, R - 36);
+    g.stroke();
+    g.strokeStyle = withAlpha(INK, 0.62);
+    g.lineWidth = 5;
+    for (let i = 0; i < 72; i++) {
+      const a = (i / 72) * TAU;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      g.beginPath();
+      g.moveTo(c * (R - 58), s * (R - 58));
+      g.lineTo(c * (R - 34), s * (R - 34));
+      g.stroke();
+    }
+
+    g.strokeStyle = INK;
+    g.lineWidth = WALL_OUTER + 16;
+    circle(g, 0, 0, R + WALL_OUTER * 0.5);
+    g.stroke();
+    g.strokeStyle = mixHex(STONE_DARK, VIOLET, 0.34);
+    g.lineWidth = WALL_OUTER;
+    circle(g, 0, 0, R + WALL_OUTER * 0.5);
+    g.stroke();
+    g.strokeStyle = withAlpha(mixHex(STONE_LIGHT, GOLD, 0.42), 0.8);
+    g.lineWidth = 12;
+    circle(g, 0, 0, R + WALL_OUTER - 8);
+    g.stroke();
+
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * TAU;
+      g.save();
+      g.rotate(a);
+      g.fillStyle = mixHex(mixHex(STONE, VIOLET, 0.34), STONE_LIGHT, i % 2 === 0 ? 0.55 : 0.12);
+      g.fillRect(R + 4, -22, WALL_OUTER - 20, 44);
+      g.strokeStyle = withAlpha(INK, 0.86);
+      g.lineWidth = 5;
+      g.strokeRect(R + 4, -22, WALL_OUTER - 20, 44);
+      if (i % 2 === 0) {
+        g.fillStyle = withAlpha(i % 4 === 0 ? GOLD : MAGENTA, 0.9);
+        circle(g, R + 29, 0, 8);
+        g.fill();
+      }
+      g.restore();
+    }
+    // Dải neon chân tường kép cyan → hồng.
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    circle(g, 0, 0, R + 3);
+    g.strokeStyle = withAlpha(CYAN, 0.52);
+    g.lineWidth = 8;
+    g.stroke();
+    g.restore();
+
+    // Bệ đuốc pha lê (lửa động vẽ ở drawFloor).
+    for (let i = 0; i < TORCHES.length; i++) {
+      const [ox, oy] = TORCHES[i]!;
+      g.fillStyle = INK;
+      circle(g, ox, oy, 26);
+      g.fill();
+      g.fillStyle = mixHex(STONE, GOLD, 0.25);
+      circle(g, ox, oy, 18);
+      g.fill();
+      g.fillStyle = endlessCrystalColor(i);
+      circle(g, ox, oy, 10);
+      g.fill();
+    }
+
+    // Hoa văn kim cương dọc lối đi.
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU + Math.PI / 16;
+      const px = Math.cos(a) * (R - 95);
+      const py = Math.sin(a) * (R - 95);
+      g.save();
+      g.translate(px, py);
+      g.rotate(a + Math.PI / 4);
+      g.fillStyle = withAlpha(i % 2 === 0 ? GOLD : MAGENTA, 0.68);
+      g.fillRect(-8, -8, 16, 16);
+      g.restore();
+    }
+    g.restore();
+
+    g.restore(); // texture transform
+  }
+
   /** Screen-space deep-void backdrop drawn before the camera transform. */
-  drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, time: number): void {
-    const g = cachedLinearGradient(ctx, 'backdrop', 0, 0, 0, h, [
-      [0, VOID],
-      [0.55, mixHex(NIGHT, VOID, 0.25)],
-      [1, arenaTone().backdropEnd],
-    ]);
+  drawBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, time: number, map: ArenaMap = 'neon'): void {
+    const endless = map === 'endless';
+    const g = endless
+      ? cachedLinearGradient(ctx, `backdrop-${map}`, 0, 0, 0, h, [
+          [0, mixHex(INK, MAGENTA, 0.1)],
+          [0.55, mixHex(ABYSS, VOID, 0.4)],
+          [1, mixHex(NIGHT, MAGENTA, 0.2)],
+        ])
+      : cachedLinearGradient(ctx, 'backdrop', 0, 0, 0, h, [
+          [0, VOID],
+          [0.55, mixHex(NIGHT, VOID, 0.25)],
+          [1, arenaTone().backdropEnd],
+        ]);
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
     // Slow drifting aurora pools behind the arena wall.
@@ -568,8 +1049,13 @@ export class ArenaRenderer {
     const cy = h * 0.5;
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, cx + Math.sin(time * 0.07) * w * 0.22, cy + Math.cos(time * 0.05) * h * 0.18, Math.max(w, h) * 0.44, VIOLET, 0.1);
-    drawGlow(ctx, cx + Math.cos(time * 0.06 + 1.3) * w * 0.28, cy + Math.sin(time * 0.045 + 0.6) * h * 0.2, Math.max(w, h) * 0.36, CYAN, 0.06);
+    if (endless) {
+      drawGlow(ctx, cx + Math.sin(time * 0.07) * w * 0.22, cy + Math.cos(time * 0.05) * h * 0.18, Math.max(w, h) * 0.46, MAGENTA, 0.12);
+      drawGlow(ctx, cx + Math.cos(time * 0.06 + 1.3) * w * 0.28, cy + Math.sin(time * 0.045 + 0.6) * h * 0.2, Math.max(w, h) * 0.38, GOLD, 0.07);
+    } else {
+      drawGlow(ctx, cx + Math.sin(time * 0.07) * w * 0.22, cy + Math.cos(time * 0.05) * h * 0.18, Math.max(w, h) * 0.44, VIOLET, 0.1);
+      drawGlow(ctx, cx + Math.cos(time * 0.06 + 1.3) * w * 0.28, cy + Math.sin(time * 0.045 + 0.6) * h * 0.2, Math.max(w, h) * 0.36, CYAN, 0.06);
+    }
     ctx.restore();
   }
 
@@ -580,49 +1066,88 @@ export class ArenaRenderer {
     camera: { getViewBounds(pad?: number): { left: number; right: number; top: number; bottom: number } },
     safeRadius: number,
     isSudden: boolean,
+    map: ArenaMap = 'neon',
   ): void {
     const bounds = camera.getViewBounds(140);
     const R = ARENA_RADIUS;
+    const endless = map === 'endless';
 
     // Static painted floor texture (single drawImage per frame).
-    const floor = this.ensureFloor();
+    const floor = this.ensureFloor(map);
     if (floor) ctx.drawImage(floor, WORLD_MIN, WORLD_MIN, WORLD_SIZE, WORLD_SIZE);
 
     // Animated magic-circle overlay at the centre.
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
-    drawGlow(ctx, 0, 0, 640, VIOLET, 0.13 + Math.sin(time * 0.8) * 0.03);
-    drawGlow(ctx, 0, 0, 260, CYAN, 0.1 + Math.sin(time * 1.6) * 0.025);
+    if (endless) {
+      drawGlow(ctx, 0, 0, 980, MAGENTA, 0.12 + Math.sin(time * 0.8) * 0.03);
+      drawGlow(ctx, 0, 0, 430, GOLD, 0.1 + Math.sin(time * 1.6) * 0.025);
 
-    ctx.save();
-    ctx.rotate(time * 0.16);
-    ctx.setLineDash([26, 44]);
-    ctx.lineDashOffset = time * 14;
-    circle(ctx, 0, 0, 468);
-    ctx.strokeStyle = withAlpha(ICE, 0.5);
-    ctx.lineWidth = 7;
-    ctx.stroke();
-    ctx.restore();
+      ctx.save();
+      ctx.rotate(time * 0.14);
+      ctx.setLineDash([30, 48]);
+      ctx.lineDashOffset = time * 14;
+      circle(ctx, 0, 0, ENDLESS_RING - 92);
+      ctx.strokeStyle = withAlpha(ICE, 0.52);
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.restore();
 
-    ctx.save();
-    ctx.rotate(-time * 0.24);
-    ctx.setLineDash([10, 58]);
-    ctx.lineCap = 'round';
-    circle(ctx, 0, 0, 416);
-    ctx.strokeStyle = withAlpha(CYAN, 0.65);
-    ctx.lineWidth = 10;
-    ctx.stroke();
-    ctx.restore();
+      ctx.save();
+      ctx.rotate(-time * 0.22);
+      ctx.setLineDash([12, 62]);
+      ctx.lineCap = 'round';
+      circle(ctx, 0, 0, ENDLESS_RING - 154);
+      ctx.strokeStyle = withAlpha(MAGENTA, 0.68);
+      ctx.lineWidth = 11;
+      ctx.stroke();
+      ctx.restore();
 
-    // Counter-rotating orbiting sigil sparks.
-    for (let i = 0; i < 6; i++) {
-      const a = time * 0.4 + (i / 6) * TAU;
-      const px = Math.cos(a) * 352;
-      const py = Math.sin(a) * 352;
-      ctx.fillStyle = withAlpha(i % 2 ? MAGENTA : GOLD, 0.85);
-      ctx.beginPath();
-      ctx.arc(px, py, 7, 0, TAU);
-      ctx.fill();
+      // Đốm sigil bay vòng quanh vòng phép lớn.
+      const orbitR = ENDLESS_RING - 226;
+      for (let i = 0; i < 8; i++) {
+        const a = time * 0.36 + (i / 8) * TAU;
+        const px = Math.cos(a) * orbitR;
+        const py = Math.sin(a) * orbitR;
+        ctx.fillStyle = withAlpha(i % 2 ? GOLD : CYAN, 0.88);
+        ctx.beginPath();
+        ctx.arc(px, py, 8, 0, TAU);
+        ctx.fill();
+      }
+    } else {
+      drawGlow(ctx, 0, 0, 640, VIOLET, 0.13 + Math.sin(time * 0.8) * 0.03);
+      drawGlow(ctx, 0, 0, 260, CYAN, 0.1 + Math.sin(time * 1.6) * 0.025);
+
+      ctx.save();
+      ctx.rotate(time * 0.16);
+      ctx.setLineDash([26, 44]);
+      ctx.lineDashOffset = time * 14;
+      circle(ctx, 0, 0, 468);
+      ctx.strokeStyle = withAlpha(ICE, 0.5);
+      ctx.lineWidth = 7;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.rotate(-time * 0.24);
+      ctx.setLineDash([10, 58]);
+      ctx.lineCap = 'round';
+      circle(ctx, 0, 0, 416);
+      ctx.strokeStyle = withAlpha(CYAN, 0.65);
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.restore();
+
+      // Counter-rotating orbiting sigil sparks.
+      for (let i = 0; i < 6; i++) {
+        const a = time * 0.4 + (i / 6) * TAU;
+        const px = Math.cos(a) * 352;
+        const py = Math.sin(a) * 352;
+        ctx.fillStyle = withAlpha(i % 2 ? MAGENTA : GOLD, 0.85);
+        ctx.beginPath();
+        ctx.arc(px, py, 7, 0, TAU);
+        ctx.fill();
+      }
     }
     ctx.restore();
 
@@ -633,7 +1158,8 @@ export class ArenaRenderer {
       const o = TORCHES[i]!;
       if (o[0] < bounds.left - 90 || o[0] > bounds.right + 90 || o[1] < bounds.top - 90 || o[1] > bounds.bottom + 90) continue;
       const flick = 0.68 + 0.32 * Math.sin(time * 9 + i * 2.1) * Math.sin(time * 5.3 + i);
-      drawGlow(ctx, o[0], o[1] - 6, 95 + flick * 28, EMBER, 0.45 + flick * 0.22);
+      const flameColor = endless ? endlessCrystalColor(i) : EMBER;
+      drawGlow(ctx, o[0], o[1] - 6, 95 + flick * 28, flameColor, 0.45 + flick * 0.22);
       drawGlow(ctx, o[0], o[1] - 10, 34, GOLD, 0.7);
       ctx.fillStyle = withAlpha(WHITE, 0.9);
       ctx.beginPath();
@@ -651,7 +1177,7 @@ export class ArenaRenderer {
     ctx.globalCompositeOperation = 'lighter';
     for (const m of this.motes) {
       if (m.x < bounds.left || m.x > bounds.right || m.y < bounds.top || m.y > bounds.bottom) continue;
-      const mColor = moteColor(m.colorIdx);
+      const mColor = endless ? endlessMoteColor(m.colorIdx) : moteColor(m.colorIdx);
       ctx.globalAlpha = 0.25 + 0.5 * Math.abs(Math.sin(time * m.speed + m.phase));
       ctx.fillStyle = mColor;
       ctx.beginPath();
@@ -663,7 +1189,8 @@ export class ArenaRenderer {
     // Animated glowing runes carved into the stone (culled).
     for (const r of this.runes) {
       if (r.x < bounds.left || r.x > bounds.right || r.y < bounds.top || r.y > bounds.bottom) continue;
-      const rColor = runeColor(r.colorIdx);
+      if (endless && Math.hypot(r.x, r.y) < ENDLESS_RING - 120) continue;
+      const rColor = endless ? endlessRuneColor(r.colorIdx) : runeColor(r.colorIdx);
       const pulse = 0.5 + 0.5 * Math.sin(time * 1.5 + r.phase);
       ctx.save();
       ctx.translate(r.x, r.y);
@@ -694,7 +1221,7 @@ export class ArenaRenderer {
       ctx.translate(c.x, c.y);
       ctx.rotate(c.rot);
       const s = c.size;
-      const cColor = crystalColor(c.colorIdx);
+      const cColor = endless ? endlessCrystalColor(c.colorIdx) : crystalColor(c.colorIdx);
       ctx.fillStyle = withAlpha(INK, 0.65);
       ctx.beginPath();
       ctx.ellipse(0, s * 0.62, s * 1.35, s * 0.52, 0, 0, TAU);
@@ -745,11 +1272,11 @@ export class ArenaRenderer {
     ctx.stroke();
     ctx.globalCompositeOperation = 'lighter';
     circle(ctx, 0, 0, R + 2);
-    ctx.strokeStyle = withAlpha(VIOLET, 0.22);
+    ctx.strokeStyle = withAlpha(endless ? MAGENTA : VIOLET, 0.24);
     ctx.lineWidth = 38;
     ctx.stroke();
     circle(ctx, 0, 0, R + 2);
-    ctx.strokeStyle = withAlpha(CYAN, 0.85);
+    ctx.strokeStyle = withAlpha(endless ? GOLD : CYAN, 0.88);
     ctx.lineWidth = 13;
     ctx.stroke();
     circle(ctx, 0, 0, R + 2);

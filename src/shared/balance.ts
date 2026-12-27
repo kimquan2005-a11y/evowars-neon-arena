@@ -70,7 +70,7 @@ const TIER_TABLE: TierBalance[] = EVOLUTIONS.map((evo, t) => {
 });
 
 export const TIERS: ReadonlyArray<TierBalance> = TIER_TABLE;
-export const MAX_TIER = TIER_TABLE.length - 1; // 11 (cấp 12)
+export const MAX_TIER = TIER_TABLE.length - 1; // 29 (cấp 30)
 export const MAX_XP = TIER_TABLE[MAX_TIER]!.xpToReach;
 
 export function getTierBalance(tier: number): TierBalance {
@@ -92,7 +92,7 @@ export function cumulativeXpForTier(tier: number): number {
   return TIER_TABLE[Math.max(0, Math.min(MAX_TIER, Math.floor(tier)))]!.xpToReach;
 }
 
-/** Resolve the tier index (0..11) and progress toward the next tier from total XP. */
+/** Resolve the tier index (0..29) and progress toward the next tier from total XP. */
 export function tierFromXp(xp: number): { tier: number; into: number; need: number; progress: number } {
   let remaining = Math.max(0, xp);
   for (let t = 0; t <= MAX_TIER; t++) {
@@ -153,18 +153,18 @@ export const ORB_XP_MAX = 15;
 export const ORB_MAGNET_RADIUS = 155;
 export const ORB_PICKUP_RADIUS = 62;
 export const ORB_LIFETIME = 20;
-/** Plentiful glowing XP orbs scattered across the arena. */
-export const ORB_AMBIENT_TARGET = 40;
-export const ORB_AMBIENT_SPAWN_INTERVAL = 0.12;
-export const ORB_SUDDEN_TARGET = 52;
-export const ORB_SUDDEN_SPAWN_INTERVAL = 0.07;
+/** Plentiful glowing XP orbs scattered across the wide arena. */
+export const ORB_AMBIENT_TARGET = 82;
+export const ORB_AMBIENT_SPAWN_INTERVAL = 0.08;
+export const ORB_SUDDEN_TARGET = 100;
+export const ORB_SUDDEN_SPAWN_INTERVAL = 0.05;
 
-export const MAX_PICKUPS = 120;
+export const MAX_PICKUPS = 220;
 export const HEAL_ORB_FRACTION = 0.35;
 export const HEAL_ORB_MAX = 3;
-export const ITEM_SPAWN_INTERVAL = 1.25;
-export const ITEM_INITIAL_SPAWN = 10;
-export const ITEM_AMBIENT_TARGET = 16;
+export const ITEM_SPAWN_INTERVAL = 0.85;
+export const ITEM_INITIAL_SPAWN = 18;
+export const ITEM_AMBIENT_TARGET = 28;
 export const EVOLVE_HEAL_FRACTION = 0.15;
 
 // ── 20 special items / buffs ─────────────────────────────────────────────────
@@ -234,29 +234,57 @@ export const COUNTDOWN_SEC = 3.0;
 export const DEFAULT_MATCH_DURATION = 180;
 export const SUDDEN_DEATH_DURATION = 60;
 export const SUDDEN_DEATH_SHRINK = 45;
-export const SUDDEN_DEATH_FINAL_RADIUS = 600;
+export const SUDDEN_DEATH_FINAL_RADIUS = 680;
 export const SUDDEN_DEATH_DPS = 35;
 export const SUDDEN_DEATH_XP_MULT = 2;
 export const RESULTS_DURATION = 10;
 export const SURVIVAL_LIVES = 3;
+
+// ── Đấu Trường Vô Tận 30 Phút ───────────────────────────────────────────────
+/**
+ * Chế độ endless: host mô phỏng đúng 30 phút, hồi sinh vô hạn sau 2s, không mất XP/cấp,
+ * bất tử 1.5s sau hồi sinh; hết giờ tổng kết rồi tự đóng phòng.
+ */
+export const ENDLESS = {
+  durationSec: 1800,
+  respawnDelay: 2.0,
+  /** Có thể bấm "Hồi sinh ngay" gần như tức thì (0.25s chống bấm nhầm). */
+  respawnEarly: 0.25,
+  spawnInvuln: 1.5,
+  warn5Min: 300,
+  warn1Min: 60,
+  dangerSec: 60,
+  /** Thời gian hiển thị bảng tổng kết trước khi phòng tự đóng. */
+  resultsCloseDelay: 6.0,
+  /** Mật độ orb/buff dày hơn map thường. */
+  orbTarget: 112,
+  orbInterval: 0.045,
+  itemTarget: 38,
+  itemInterval: 0.5,
+  itemInitial: 26,
+  /** Bán kính vùng hồi sinh an toàn quanh tâm. */
+  safeRadius: 420,
+  /** Khoảng cách tối thiểu tới địch khi chọn điểm hồi sinh. */
+  safeEnemyDistance: 520,
+} as const;
 
 /** Collision body radius factor (player-vs-player / boundary). */
 export const BODY_RADIUS_FACTOR = 0.82;
 
 // ── EXP tiêu hao (Lướt / Tăng tốc) ──────────────────────────────────────────
 /**
- * EXP là tài nguyên thứ hai (thanh vàng cam dưới HP), tách khỏi XP tiến hóa 12 cấp.
+ * EXP là tài nguyên thứ hai (thanh vàng cam dưới HP), tách khỏi XP tiến hóa 30 cấp.
  * - Hạ gục địch +40 EXP, mỗi đòn chém trúng +10 EXP, ăn buff +15 EXP.
  * - Lướt (dash) tốn 25 EXP (cần tối thiểu 10 EXP mới bấm được).
  * - Giữ Tăng tốc (sprint) tốn 18 EXP/giây, hết EXP thì dừng ngay.
- * - Đầy EXP → lên cấp (nâng 1 bậc tiến hóa, trừ EXP, tăng maxExp +30).
+ * - Đầy EXP → lên cấp (nâng 1 bậc tiến hóa, trừ EXP, tăng maxExp +25).
  */
 export const EXP_CONFIG = {
   expPerKill: 40,
   expPerHit: 10,
   expPerBuff: 15,
   maxExpBase: 100,
-  maxExpPerLevel: 30,
+  maxExpPerLevel: 25,
   dashExpCost: 25,
   sprintExpPerSec: 18,
   minExpToBoost: 10,
@@ -268,7 +296,7 @@ export const SPRINT_SPEED_MULT = 1.38;
 /** EXP khởi đầu để người chơi mở màn có thể lướt ngay. */
 export const INITIAL_EXP = EXP_CONFIG.initialExp;
 
-/** maxExp theo bậc tiến hóa (0-based): 100 + tier * 30 → cấp 1..12: 100..430. */
+/** maxExp theo bậc tiến hóa (0-based): 100 + tier * 25 → cấp 1..30: 100..825. */
 export function maxExpForTier(tier: number): number {
   const t = Math.max(0, Math.min(MAX_TIER, Math.floor(tier)));
   return EXP_CONFIG.maxExpBase + t * EXP_CONFIG.maxExpPerLevel;

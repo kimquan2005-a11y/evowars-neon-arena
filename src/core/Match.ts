@@ -28,6 +28,7 @@ export function buildResults(players: Iterable<SimPlayer>): MatchResult[] {
     topTier: p.topTier,
     kills: p.kills,
     deaths: p.deaths,
+    respawns: p.respawns,
     bestCombo: p.bestCombo,
     xp: p.xp,
     score: computeScore(p.kills, p.xp),

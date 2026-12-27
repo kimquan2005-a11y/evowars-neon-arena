@@ -559,6 +559,24 @@ body[data-screen='game'] .toast-stack {
   margin-top: 12px;
 }
 
+.results-endless-note {
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 2px solid var(--ink);
+  background: linear-gradient(180deg, #3d1a4e 0%, #220f38 100%);
+  box-shadow: 0 3px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #ffd9f2;
+  text-align: center;
+}
+
+.results-endless .results-count-text {
+  color: #ffd166;
+  font-weight: 800;
+}
+
 .results-countdown {
   display: flex;
   align-items: center;

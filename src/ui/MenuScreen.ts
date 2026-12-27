@@ -183,15 +183,15 @@ export class MenuScreen {
 
     hero.appendChild(el(
       'p', 'tagline',
-      'Hóa thân thành sinh linh neon, săn XP, tiến hóa qua 12 cấp hình thái và thống trị đấu trường vực tối.',
+      'Hóa thân thành chiến binh anime neon, săn XP, tiến hóa qua 30 cấp hình thái tối thượng và làm chủ đấu trường rộng lớn.',
     ));
 
     const chips = el('div', 'hero-chips');
     for (const [tone, text] of [
-      ['cyan', '12 cấp tiến hóa'],
-      ['magenta', 'Bot AI thông minh'],
+      ['cyan', '30 cấp tiến hóa Anime'],
+      ['magenta', 'Đấu trường siêu rộng'],
       ['violet', 'Online P2P không cần server'],
-      ['ember', 'Chơi tốt trên điện thoại'],
+      ['ember', 'Chơi mượt trên điện thoại'],
     ] as const) {
       const chip = el('span', `hero-chip tone-${tone}`);
       chip.appendChild(el('i', 'chip-dot'));
@@ -218,9 +218,9 @@ export class MenuScreen {
     const previewText = el('div', 'preview-text');
     this.orbName = el('div', 'preview-name', '');
     previewText.appendChild(this.orbName);
-    this.previewSubEl = el('div', 'preview-sub', 'Cấp 1 · Imp · ×1.0');
+    this.previewSubEl = el('div', 'preview-sub', `Cấp 1 · ${EVOLUTIONS[0]!.name} · ×1.00`);
     previewText.appendChild(this.previewSubEl);
-    this.previewDimEl = el('div', 'preview-sub preview-sub-dim', 'Sinh linh khởi đầu của đấu trường');
+    this.previewDimEl = el('div', 'preview-sub preview-sub-dim', EVOLUTIONS[0]!.title);
     previewText.appendChild(this.previewDimEl);
     preview.appendChild(previewText);
     profilePanel.appendChild(preview);
@@ -498,17 +498,19 @@ export class MenuScreen {
     playPanel.appendChild(utilRow);
     wrap.appendChild(playPanel);
 
-    // ── Evolution strip: all 12 forms drawing real procedural chibis ────────
+    // ── Evolution strip: all 30 anime forms drawn procedurally ──────────────
+    const firstEvo = EVOLUTIONS[0]!;
+    const lastEvo = EVOLUTIONS[EVOLUTIONS.length - 1]!;
     const evoStrip = el('section', 'evo-strip');
     evoStrip.setAttribute('aria-label', 'Hành trình tiến hóa');
     const evoHead = el('div', 'evo-strip-head');
-    evoHead.appendChild(el('span', 'evo-strip-title', 'HÀNH TRÌNH TIẾN HÓA'));
-    evoHead.appendChild(el('span', 'evo-strip-sub', 'Imp → Neon God'));
+    evoHead.appendChild(el('span', 'evo-strip-title', 'HÀNH TRÌNH TIẾN HÓA ANIME · 30 CẤP'));
+    evoHead.appendChild(el('span', 'evo-strip-sub', `${firstEvo.name} → ${lastEvo.name}`));
     evoStrip.appendChild(evoHead);
     const evoList = el('ol', 'evo-list');
     EVOLUTIONS.forEach((evo, i) => {
       const li = el('li', 'evo-item');
-      const rarity = i >= 11 ? 'mythic' : i >= 9 ? 'legend' : i >= 6 ? 'epic' : i >= 3 ? 'rare' : 'common';
+      const rarity = i >= 26 ? 'mythic' : i >= 20 ? 'legend' : i >= 12 ? 'epic' : i >= 5 ? 'rare' : 'common';
       li.classList.add(`rarity-${rarity}`);
       li.style.setProperty('--tier', evo.primary);
       li.style.setProperty('--tier-trail', evo.trail);
@@ -542,9 +544,9 @@ export class MenuScreen {
     });
     evoStrip.appendChild(evoList);
     const evoFoot = el('div', 'evo-strip-foot');
-    evoFoot.appendChild(el('span', 'evo-foot-name', 'Imp'));
-    evoFoot.appendChild(el('span', 'evo-foot-arrow', 'tiến hóa khi hạ đối thủ & ăn tinh tú XP'));
-    evoFoot.appendChild(el('span', 'evo-foot-name end', 'Neon God'));
+    evoFoot.appendChild(el('span', 'evo-foot-name', firstEvo.name));
+    evoFoot.appendChild(el('span', 'evo-foot-arrow', 'bấm vào từng cấp để xem ngoại hình lớn dần & tiến hóa trên sân'));
+    evoFoot.appendChild(el('span', 'evo-foot-name end', lastEvo.name));
     evoStrip.appendChild(evoFoot);
     wrap.appendChild(evoStrip);
 
@@ -581,7 +583,7 @@ export class MenuScreen {
     this.refreshJoinEnabled();
   }
 
-  /** Vẽ lại toàn bộ tranh chibi (preview hồ sơ + 12 cấp tiến hóa) theo bảng màu hiện tại. */
+  /** Vẽ lại toàn bộ tranh anime (preview hồ sơ + 30 cấp tiến hóa) theo bảng màu hiện tại. */
   private drawArt(): void {
     for (let i = 0; i < this.evoCanvases.length; i++) {
       drawChibiIcon(this.evoCanvases[i]!, i, EVO_ICON_CSS, { facing: 0.24, tierScaleProgress: true });

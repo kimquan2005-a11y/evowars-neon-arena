@@ -1,5 +1,5 @@
 import { getTierBalance } from '../shared/balance';
-import { getEvolution } from '../shared/evolution';
+import { EVOLUTIONS, getEvolution } from '../shared/evolution';
 import { CYAN, GOLD, INK, MAGENTA, WHITE, withAlpha } from './palette';
 import { TAU, drawGlow, setGameFont } from './RenderUtils';
 import { drawTwinkle, tierVisualBoost } from './chibiShared';
@@ -53,24 +53,25 @@ export function drawChibiIcon(canvas: HTMLCanvasElement, tier: number, sizeCss: 
 }
 
 function drawChibiInto(ctx: Ctx, tier: number, w: number, h: number, opts: ChibiIconOptions): void {
-  const clampedTier = Math.max(0, Math.min(11, Math.floor(tier)));
+  const maxTier = Math.max(1, EVOLUTIONS.length - 1);
+  const clampedTier = Math.max(0, Math.min(maxTier, Math.floor(tier)));
   const evo = getEvolution(clampedTier);
   const bal = getTierBalance(clampedTier);
   const facing = -Math.PI / 2 + (opts.facing ?? 0.24);
   const cx = w * 0.5;
-  const cy = h * (opts.portrait ? 0.59 : 0.62);
+  const cy = h * (opts.portrait ? 0.56 : 0.58);
   const rWorld = bal.radius * CHARACTER_RENDER_SCALE * tierVisualBoost(clampedTier);
 
-  // When `tierScaleProgress` is set, Cấp 1 fills modestly and Cấp 12 bursts heroically.
-  let fillRatio = opts.portrait ? 0.245 : 0.25;
+  // When `tierScaleProgress` is set, Cấp 1 frames modestly and Cấp 30 bursts heroically.
+  let fillRatio = opts.portrait ? 0.225 : 0.23;
   if (opts.tierScaleProgress) {
-    const t01 = clampedTier / 11;
-    fillRatio = 0.185 + t01 * 0.068;
-  } else if (clampedTier >= 9) {
+    const t01 = clampedTier / maxTier;
+    fillRatio = 0.175 + t01 * 0.055;
+  } else if (clampedTier >= Math.floor(maxTier * 0.72)) {
     // Give colossal late-tier wings/halos/crowns clean breathing room inside square portraits.
-    fillRatio *= 0.84;
-  } else if (clampedTier >= 7) {
-    fillRatio *= 0.9;
+    fillRatio *= 0.83;
+  } else if (clampedTier >= Math.floor(maxTier * 0.45)) {
+    fillRatio *= 0.90;
   }
   const z = (Math.min(w, h) * fillRatio) / rWorld;
   const accent = opts.accent ?? evo.primary;
@@ -92,9 +93,9 @@ function drawChibiInto(ctx: Ctx, tier: number, w: number, h: number, opts: Chibi
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     drawGlow(ctx, w * 0.5, h * 0.52, w * 0.44, auraColor, 0.26);
-    if (clampedTier >= 7) {
-      drawTwinkle(ctx, w * 0.22, h * 0.24, w * 0.075, clampedTier >= 11 ? CYAN : GOLD, 0.72, 0.4);
-      drawTwinkle(ctx, w * 0.78, h * 0.22, w * 0.06, clampedTier >= 11 ? MAGENTA : WHITE, 0.72, 0.9);
+    if (clampedTier >= Math.floor(maxTier * 0.5)) {
+      drawTwinkle(ctx, w * 0.22, h * 0.24, w * 0.075, clampedTier >= maxTier - 2 ? CYAN : GOLD, 0.72, 0.4);
+      drawTwinkle(ctx, w * 0.78, h * 0.22, w * 0.06, clampedTier >= maxTier - 2 ? MAGENTA : WHITE, 0.72, 0.9);
     }
     ctx.restore();
   }
@@ -110,7 +111,7 @@ function drawChibiInto(ctx: Ctx, tier: number, w: number, h: number, opts: Chibi
     ctx.strokeStyle = withAlpha(auraColor, 0.72);
     ctx.lineWidth = Math.max(2, rWorld * 0.065);
     ctx.beginPath();
-    ctx.ellipse(0, rWorld * 0.96, rWorld * 1.24, rWorld * 0.36, 0, 0, TAU);
+    ctx.ellipse(0, rWorld * 1.0, rWorld * 1.2, rWorld * 0.34, 0, 0, TAU);
     ctx.stroke();
     ctx.restore();
   }
@@ -134,7 +135,7 @@ function drawChibiInto(ctx: Ctx, tier: number, w: number, h: number, opts: Chibi
   ctx.restore();
 }
 
-/** Static evolution-journey badge showing progressive size growth across all 12 forms. */
+/** Static evolution-journey badge showing progressive size growth across all 30 anime forms. */
 export function drawEvoTierBadge(canvas: HTMLCanvasElement, tier: number, sizeCss: number): void {
   drawChibiIcon(canvas, tier, sizeCss, { facing: 0.24, tierScaleProgress: true });
 }

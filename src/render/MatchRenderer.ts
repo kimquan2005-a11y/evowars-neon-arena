@@ -1,9 +1,9 @@
-import { INTERP_DELAY_MS, TICK_RATE, clamp, lerp, lerpAngle } from '../shared/constants';
+import { ARENA_RADIUS, INTERP_DELAY_MS, TICK_RATE, clamp, lerp, lerpAngle } from '../shared/constants';
 import {
   FIRE_AURA_RADIUS, ORBITING_BLADE_RADIUS, ORBITING_BLADE_SPEED, getTierBalance,
 } from '../shared/balance';
 import { ITEMS, PICKUP_KINDS } from '../shared/items';
-import type { ClientInput, GameEvent, HoleSnapshot, PickupKind, PickupSnapshot, PlayerSnapshot, Snapshot } from '../shared/types';
+import type { ArenaMap, ClientInput, GameEvent, HoleSnapshot, PickupKind, PickupSnapshot, PlayerSnapshot, Snapshot } from '../shared/types';
 import { Camera } from '../core/Camera';
 import {
   canPredictDash, createLocalPrediction, reconcileLocalPrediction, stepLocalPrediction,
@@ -11,6 +11,7 @@ import {
 } from '../core/prediction';
 import { ArenaRenderer } from './Arena';
 import { VfxSystem } from './VfxSystem';
+import { tierVisualBoost } from './chibiShared';
 import { CHARACTER_RENDER_SCALE, drawPlayer, drawPlayerSilhouette, type PlayerVisual } from './drawPlayer';
 import { drawPickupSprite } from './itemIcons';
 import {
@@ -141,6 +142,8 @@ export class MatchRenderer {
   private dangerVignette: HTMLCanvasElement | null = null;
   private paused = false;
   private lastStage: string | null = null;
+  /** Bản đồ của trận hiện tại (lấy từ snapshot host) — chọn texture nền tĩnh. */
+  private currentMap: ArenaMap = 'neon';
 
   constructor(canvas: HTMLCanvasElement, opts: { mobile?: boolean; reducedMotion?: boolean } = {}) {
     this.canvas = canvas;
@@ -231,6 +234,7 @@ export class MatchRenderer {
     this.vfx.reset();
     this.cameraReady = false;
     this.lastStage = null;
+    this.currentMap = 'neon';
     this.lastNow = -1;
     this.localId = null;
     this.localInput = null;
@@ -274,6 +278,7 @@ export class MatchRenderer {
    * line up with the interpolated bodies.
    */
   pushSnapshot(snap: Snapshot, recvTimeSec: number): void {
+    this.currentMap = snap.map === 'endless' ? 'endless' : 'neon';
     const prev = this.buffer.length > 0 ? this.buffer[this.buffer.length - 1]!.snap : null;
     if (prev && (snap.elapsed + 1 < prev.elapsed || (snap.tick < prev.tick && snap.elapsed <= prev.elapsed + 0.2))) {
       // New match started (elapsed/tick went backwards) — drop stale frames.
@@ -616,7 +621,7 @@ export class MatchRenderer {
     this.flushQueuedEvents();
 
     // Backdrop (screen space).
-    this.arena.drawBackdrop(ctx, w, h, time);
+    this.arena.drawBackdrop(ctx, w, h, time, this.currentMap);
 
     const pair = this.samplePair();
     if (pair) {
@@ -692,7 +697,7 @@ export class MatchRenderer {
       this.camera.applyTransform(ctx);
       const bounds = this.camera.getViewBounds(120);
       const isSudden = next.stage === 'sudden-death';
-      this.arena.drawFloor(ctx, time, this.camera, next.safeRadius, isSudden);
+      this.arena.drawFloor(ctx, time, this.camera, next.safeRadius, isSudden, next.map ?? this.currentMap);
       this.drawHoles(ctx, next.holes ?? [], time, bounds);
       this.drawPickups(ctx, next.pickups, bounds, time);
       this.vfx.drawUnder(ctx, bounds);
@@ -737,7 +742,7 @@ export class MatchRenderer {
     // No snapshot yet: calm arena view.
     ctx.save();
     this.camera.applyTransform(ctx);
-    this.arena.drawFloor(ctx, time, this.camera, 1600, false);
+    this.arena.drawFloor(ctx, time, this.camera, ARENA_RADIUS, false, this.currentMap);
     this.arena.drawPylons(ctx, time);
     ctx.restore();
     if (this.vignette) ctx.drawImage(this.vignette, 0, 0, w, h);
@@ -903,8 +908,8 @@ export class MatchRenderer {
       }
     }
     const frac = clamp(hp / maxHp, 0, 1);
-    // Rendered chibi radius is CHARACTER_RENDER_SCALE larger than the collision radius.
-    const y = v.y - (bal.radius * CHARACTER_RENDER_SCALE * 1.42 + 18 * invZoom);
+    // Rendered anime height grows with both scale and tierVisualBoost; keep nameplate cleanly above headgear/halos.
+    const y = v.y - (bal.radius * CHARACTER_RENDER_SCALE * tierVisualBoost(v.tier) * 1.66 + 18 * invZoom);
     const barW = 62 * invZoom;
     const barH = 9 * invZoom;
     const ink = Math.max(2, 2.6 * invZoom);

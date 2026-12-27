@@ -1,11 +1,11 @@
 import { getTierBalance } from '../shared/balance';
-import { BASE_RADIUS, getEvolution, type EvolutionTier } from '../shared/evolution';
+import { BASE_RADIUS, EVOLUTIONS, getEvolution, type EvolutionTier } from '../shared/evolution';
 import type { AttackPhase, BuffKind } from '../shared/types';
 import { BLOOD, CYAN, EMBER, GOLD, ICE, INK, VIOLET, VOID, WHITE, darken, lighten, mixHex, withAlpha } from './palette';
 import { TAU, cachedLinearGradient, cachedRadialGradient, drawGlow, easeOutCubic } from './RenderUtils';
 import { drawWeapon } from './drawWeapon';
 import {
-  drawTwinkle, lineColor, refinedLineWidth, starPath, tierVisualBoost, tierWeaponBoost,
+  drawTwinkle, lineColor, refinedLineWidth, starPath, tierProgress, tierVisualBoost, tierWeaponBoost,
   type Look, type Mood,
 } from './chibiShared';
 import { drawBack, drawFront, drawGroundAura, drawLegs, drawOutfit } from './chibiBody';
@@ -86,13 +86,20 @@ const LOOK: Look = {
   hr: 20,
 };
 
-/** Soft chibi body + oversized head silhouette, shared by flash/afterimage. */
+/** Heroic anime body + sculpted head silhouette, shared by flash/afterimage. */
 function chibiPath(ctx: Ctx, R: number): void {
-  const hr = R * 0.88;
+  const hr = R * 0.56;
+  const hy = -R * 0.52;
   ctx.beginPath();
-  ctx.ellipse(0, R * 0.43, R * 0.56, R * 0.45, 0, 0, TAU);
-  ctx.moveTo(hr * 1.0, -R * 0.34);
-  ctx.ellipse(0, -R * 0.34, hr * 1.0, hr * 0.92, 0, 0, TAU);
+  ctx.moveTo(-R * 0.46, R * 0.06);
+  ctx.lineTo(R * 0.46, R * 0.06);
+  ctx.lineTo(R * 0.28, R * 0.36);
+  ctx.lineTo(R * 0.44, R * 0.72);
+  ctx.lineTo(-R * 0.44, R * 0.72);
+  ctx.lineTo(-R * 0.28, R * 0.36);
+  ctx.closePath();
+  ctx.moveTo(hr * 0.9, hy);
+  ctx.ellipse(0, hy, hr * 0.9, hr * 0.98, 0, 0, TAU);
 }
 
 function computeMood(p: PlayerVisual): Mood {
@@ -202,9 +209,10 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   ctx.fill();
 
   // Colored floor bounce reflection from the hero's aura onto the stone beneath.
+  const prog = tierProgress(tier);
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  drawGlow(ctx, 0, Rv * 0.9, Rv * 0.95, primary, 0.14 + tier * 0.012);
+  drawGlow(ctx, 0, Rv * 0.9, Rv * 0.95, primary, 0.14 + prog * 0.18);
   ctx.restore();
 
   ctx.rotate(p.angle + Math.PI / 2);
@@ -212,11 +220,11 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   // Soft atmospheric outer bloom (bigger & richer as tier climbs).
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  const glowA = (0.2 + tier * 0.02 + evolvePulse * 0.38) * (0.86 + 0.14 * Math.sin(time * 2.2 + tier));
-  drawGlow(ctx, 0, -Rv * 0.08, Rv * (1.58 + tier * 0.06 + evolvePulse * 0.72), evolvePulse > 0.25 ? WHITE : primary, glowA);
-  if (tier >= 7) {
+  const glowA = (0.18 + prog * 0.22 + evolvePulse * 0.36) * (0.86 + 0.14 * Math.sin(time * 2.2 + tier));
+  drawGlow(ctx, 0, -Rv * 0.1, Rv * (1.48 + prog * 0.55 + evolvePulse * 0.7), evolvePulse > 0.25 ? WHITE : primary, glowA);
+  if (tier >= 14) {
     // High-tier secondary atmospheric halo.
-    drawGlow(ctx, 0, -Rv * 0.25, Rv * (2.05 + tier * 0.05), trail, 0.1 + (tier - 7) * 0.022);
+    drawGlow(ctx, 0, -Rv * 0.28, Rv * (1.92 + prog * 0.42), trail, 0.1 + prog * 0.14);
   }
   ctx.restore();
 
@@ -300,9 +308,9 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   ctx.rotate(lean);
   ctx.scale(sx, sy);
 
-  // Populate reusable Look.
-  const hr = Rv * 0.88;
-  const hy = -Rv * 0.34;
+  // Populate reusable Look with heroic anime proportions.
+  const hr = Rv * 0.56;
+  const hy = -Rv * 0.52;
   LOOK.tier = tier;
   LOOK.R = Rv;
   LOOK.time = time;
@@ -330,10 +338,10 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   drawLegs(ctx, LOOK);
   drawOutfit(ctx, LOOK);
 
-  // Soft ambient occlusion cast by the oversized head onto the upper torso/collar.
-  ctx.fillStyle = withAlpha(darken(secondary, 0.45), 0.42);
+  // Soft ambient occlusion cast by the anime chin onto the neck/collar.
+  ctx.fillStyle = withAlpha(darken(secondary, 0.45), 0.36);
   ctx.beginPath();
-  ctx.ellipse(0, Rv * 0.16, Rv * 0.44, Rv * 0.18, 0, 0, TAU);
+  ctx.ellipse(0, Rv * 0.04, Rv * 0.26, Rv * 0.11, 0, 0, TAU);
   ctx.fill();
 
   ctx.save();
@@ -385,18 +393,19 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
   // ── Weapon (aim/swing separate from body facing, progressively grander) ───
   const giant = (buffs.giantBlade ?? 0) > 0;
   const idleSway = p.atk === 'idle' ? Math.sin(time * 2.6 + tier) * 0.032 : 0;
-  const handX = Rv * 0.65;
-  const handY = Rv * 0.18;
+  const handX = Rv * 0.6;
+  const handY = Rv * 0.14;
+  const maxIdx = Math.max(1, EVOLUTIONS.length - 1);
   ctx.save();
   ctx.translate(handX, handY);
   ctx.rotate(aimDelta + swing + idleSway);
   const wScale = tierWeaponBoost(tier) * (giant ? 1.18 : 1);
   ctx.scale(wScale, wScale);
-  drawWeapon(ctx, evo.weapon, Rv, primary, gem, 0.38 + (tier / 11) * 0.62, time, secondary);
+  drawWeapon(ctx, evo.weapon, Rv, primary, gem, 0.35 + (tier / maxIdx) * 0.65, time, secondary);
   // Gauntlet / hand cuff clasping the hilt so weapon reads firmly anchored.
-  const gripCol = evo.shape === 'holyKnight' || evo.shape === 'knight' || evo.shape === 'god'
+  const gripCol = evo.shape === 'holyKnight' || evo.shape === 'knight' || evo.shape === 'god' || evo.shape === 'valkyrie'
     ? mixHex(GOLD, WHITE, 0.26)
-    : evo.shape === 'reaper' || evo.shape === 'assassin'
+    : evo.shape === 'reaper' || evo.shape === 'shinobi' || evo.shape === 'overlord'
     ? mixHex(secondary, primary, 0.25)
     : lighten(primary, 0.18);
   ctx.fillStyle = gripCol;
@@ -482,7 +491,7 @@ export function drawPlayer(ctx: Ctx, p: PlayerVisual, time: number, opts: DrawPl
     ctx.fill();
     if (evolveFlash > 0.22) {
       const k = 1 - evolveFlash / 0.92;
-      drawGlow(ctx, 0, -Rv * 0.05, Rv * (1.9 + k * 1.7), tier >= 10 ? gem : primary, evolveFlash * 0.58);
+      drawGlow(ctx, 0, -Rv * 0.05, Rv * (1.9 + k * 1.7), tier >= Math.floor(EVOLUTIONS.length * 0.7) ? gem : primary, evolveFlash * 0.58);
       ctx.strokeStyle = withAlpha(WHITE, evolveFlash * 0.78);
       ctx.lineWidth = Math.max(1.8, Rv * 0.055);
       ctx.beginPath();

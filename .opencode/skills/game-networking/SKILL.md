@@ -88,7 +88,10 @@ type H2C_Notice  = { v: 2; t: 'notice'; message: string; kind?: 'info' | 'succes
 type H2C_Error   = { v: 2; t: 'error'; code: string; message: string }
 type H2C_Pong    = { v: 2; t: 'pong'; seq: number; ts: number }
 type H2C_HostLeft= { v: 2; t: 'hostLeft'; reason?: string }
+type H2C_RoomClosed = { v: 2; t: 'roomClosed'; seq: number; reason?: string } // host đóng phòng (vd 'endless-time-up')
 ```
+
+- **Endless 30 phút**: host gửi `timeLeft`/`mode`/`map`/`respawnDelay` trong snapshot (client không tự đếm); chết gửi `C2H respawn` (tùy chọn, hoặc chờ host tự hồi sinh sau 2 s), host quyết định điểm hồi sinh an toàn + `invuln` 1.5 s và giữ nguyên tier/XP. Hết giờ host `finish()` → `RESULTS` 6 s → `closeRoom('endless-time-up')` phát `H2C roomClosed` rồi ngắt P2P; client về menu với thông báo “Phòng đã đóng do hết 30 phút”.
 
 Trường mới trong `Snapshot`/`PlayerSnapshot` (tất cả **additive**, phía đọc dùng mặc định):
 
