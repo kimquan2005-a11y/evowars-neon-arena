@@ -22,7 +22,7 @@ Game web 2D top-down multiplayer (lấy cảm hứng EvoWars.io): bạn điều 
 - **Chuyển động mượt**: dự đoán cục bộ + đối chiếu theo `ack` (replay input chưa được xác nhận), nội suy remote theo tick clock, offset hiệu chỉnh tắt dần không giật lùi, camera follow + look-ahead theo vận tốc.
 - **Bot AI** (DODGE / FLEE / ATTACK / SEEK / FARM) đi qua cùng pipeline input với người chơi; solo mặc định 5 bot.
 - **Vòng đời trận**: `LOBBY → COUNTDOWN → PLAYING → SUDDEN_DEATH → RESULTS → LOBBY`, respawn 3 s (mất 25% XP), thắng sớm khi đủ kill target.
-- **Mobile UX**: virtual joystick động nửa trái, nút **Chém** (giữ để chém liên tục) + nút **Lướt** (chạm nhanh = lướt, giữ = tăng tốc, hiển thị `-25 EXP`, vòng cooldown, tự mờ khi thiếu EXP) — đa điểm độc lập; HUD responsive an toàn tai thỏ; **tự xoay ngang** khi cầm dọc (CSS xoay 90° + tính lại kích thước canvas/joystick) kèm nút **↻ Xoay ngang** (toàn màn hình + khoá hướng ngang nếu trình duyệt hỗ trợ); `manifest` khai báo `orientation: landscape`; chống cuộn/zoom/chọn chữ.
+- **Mobile UX**: virtual joystick động nửa trái, nút **Chém** (giữ để chém liên tục) + nút **Lướt** (chạm nhanh = lướt, giữ = tăng tốc, hiển thị `-25 EXP`, vòng cooldown, tự mờ khi thiếu EXP) — đa điểm độc lập; HUD responsive an toàn tai thỏ; **giữ hướng tự nhiên** (màn hình dọc cuộn được bằng cảm ứng, xoay ngang máy thì bố cục/canvas/HUD/nút cảm ứng tự đổi theo — không xoay cưỡng bức, không khoá hướng); `manifest` khai báo `orientation: any`; chống cuộn/zoom/chọn chữ khi đang chơi.
 - **Âm thanh Web Audio** procedural (SFX + nhạc nền nhẹ), mute, cài đặt lưu `localStorage`.
 - **Hiệu năng**: Canvas 2D thuần, object pool cho particle/slash/afterimage/damage number, glow sprite pre-render, gradient cache (không tạo gradient mới trong vòng lặp entity), ngân sách hạt ≤ 600 desktop / ≤ 250 mobile, DPR ≤ 2, `dt` chặn trần 0.033 s, HUD cập nhật DOM tối đa 10 lần/giây, `ResizeObserver` cho canvas, tạm dừng khi ẩn tab.
 
@@ -37,7 +37,7 @@ Game web 2D top-down multiplayer (lấy cảm hứng EvoWars.io): bạn điều 
 | Lướt (dash, −25 EXP) | `Space`, hoặc **chạm nhanh** `Shift`/`K` (nhả trong < 0.28 s) | **Chạm nhanh** nút **LƯỚT** (nhả trong < 0.32 s) |
 | Tăng tốc (sprint, −18 EXP/giây) | **Giữ** `Shift` hoặc `K` (≥ 0.28 s), giữ `WASD` để chạy nhanh hơn 38% | **Giữ** nút **LƯỚT** (≥ 0.32 s) + giữ joystick |
 | Tạm dừng / menu | `Esc` | Nút menu góc trên-phải |
-| Xoay ngang / toàn màn hình | Nút toàn màn hình trên HUD/menu | Tự xoay khi cầm dọc, hoặc bấm **↻** trên HUD (toàn màn hình + khoá hướng ngang nếu máy hỗ trợ) |
+| Toàn màn hình | Nút toàn màn hình trên HUD/menu | Bật/tắt toàn màn hình; xoay ngang/dọc bằng cảm biến máy, bố cục tự đổi theo |
 
 - Lướt cần tối thiểu **10 EXP**; dưới ngưỡng nút LƯỚT mờ đi, bấm bị từ chối kèm nhấp nháy đỏ và dòng "THIẾU EXP" — không tốn EXP, không vào cooldown. Tiêu EXP chỉ trừ EXP, **không bao giờ làm tụt cấp**.
 - Hạ gục địch **+40 EXP**, mỗi đòn trúng **+10 EXP**, ăn buff **+15 EXP**; đầy EXP tự lên cấp (phần dư được giữ lại, max EXP +30 mỗi cấp, hồi thêm phần HP chênh + 15% max HP mới). Chết reset EXP về 0.
@@ -87,7 +87,7 @@ Windows/PowerShell: nếu `npm` bị chặn bởi execution policy, dùng `npm.c
 - Mở đúng URL LAN đó trên điện thoại (cùng mạng Wi-Fi) → chơi solo/bot hoặc tạo phòng P2P. Trên Windows, lần đầu hãy cho phép Node qua Windows Firewall (Private network) nếu điện thoại không vào được.
 - Bản build cũng LAN được bằng `npm run preview` (in URL `http://<IP>:4173`).
 - Trên điện thoại: joystick nửa trái, nút **CHÉM**/**LƯỚT** bên phải; nút toàn màn hình ở góc trên-phải HUD (hoặc trong menu) để chơi fullscreen, có thể cài như app nhờ PWA (manifest + service worker cache asset ở bản production).
-- **Mobile tự xoay ngang**: khi phát hiện thiết bị cảm ứng và màn hình đang dọc (cao > rộng), game tự áp `.force-landscape` — xoay khung chơi 90° vừa khít viewport, tính lại kích thước canvas/DPR, camera, joystick và nút cảm ứng (toạ độ chạm được quy đổi theo hướng xoay), nên vẫn chơi ngang được ngay cả khi trình duyệt không hỗ trợ khoá hướng. Nút **↻** trên HUD gọi toàn màn hình + `screen.orientation.lock('landscape')` nếu được phép; nếu không, khung tự xoay vẫn hoạt động. Khi xoay ngang thật, `.force-landscape` tự gỡ và layout trở về bình thường.
+- **Mobile giữ hướng tự nhiên**: không xoay cưỡng bức và không khoá hướng màn hình. Cầm dọc → menu/lobby cuộn dọc bằng thao tác vuốt (`touch-action: pan-y` trên `.screen`, canvas và vùng điều khiển cảm ứng vẫn `touch-action: none` để không cuộn khi chơi); trong trận HUD xếp gọn ở góc trên, joystick trái + nút Chém/Lướt phải ở đáy. Xoay ngang máy → `resize`/`orientationchange` tự tính lại canvas/DPR và CSS `@media` đổi bố cục ngang (`max-height: 520px`), không cần tải lại. Nút toàn màn hình trên HUD/menu chỉ bật/tắt fullscreen (không gọi `screen.orientation.lock`).
 - Chơi cùng bạn qua LAN: một máy chạy `npm run dev`, mở URL LAN (vd `http://10.83.49.105:5173`) trên cả hai thiết bị → tạo phòng → chia sẻ mã 5 ký tự/link mời. Lưu ý PeerJS cloud cần mạng ra Internet; trong LAN chỉ cần tải trang qua IP LAN.
 
 > P2P dùng PeerJS broker công khai + STUN Google/Cloudflare. Một số mạng NAT đối xứng cần TURN: cấu hình `VITE_TURN_URL`, `VITE_TURN_USERNAME`, `VITE_TURN_CREDENTIAL` khi build, hoặc dùng chế độ server bên dưới.
@@ -96,7 +96,7 @@ Windows/PowerShell: nếu `npm` bị chặn bởi execution policy, dùng `npm.c
 
 ```bash
 node tests/smoke.mjs solo     # 12/12 PASS — lobby, vào trận, di chuyển, dash, pause, respawn, results, chơi lại, console sạch
-node tests/smoke.mjs mobile   # 25/25 PASS — 390×844 + 844×390, giảm bot về 0 trong lobby, EXP khởi đầu 40/100 trên HUD, tự xoay ngang, joystick đa điểm, nút chém/lướt (tap = lướt tốn 25 EXP, giữ = tăng tốc), HUD không chồng lấn
+node tests/smoke.mjs mobile   # 29/29 PASS — 390×844 dọc + 844×390 ngang, không xoay cưỡng bức, menu/lobby cuộn được bằng cảm ứng, giảm bot về 0 trong lobby, EXP khởi đầu 40/100 trên HUD, tự đổi bố cục khi xoay ngang/dọc, joystick đa điểm, nút chém/lướt (tap = lướt tốn 25 EXP, giữ = tăng tốc), HUD không chồng lấn
 node tests/smoke.mjs evolve   # 19/19 PASS — menu đủ 30 dạng chibi (Neon Sprite → Neon Sovereign), solo sạch bot/pickup, scale/HP/range/arc/camera zoom tăng dần cấp 1→5, nhảy cấp 5→8 gộp 1 event evolve (merged 3) + banner/toast Crimson Ronin, cấp 30 scale 2.72/HP 2980/zoom rộng nhất/slash dài nhất, HUD đúng tên dạng + cấp + XP/EXP
 node tests/smoke.mjs p2p      # 15/15 PASS — 2 context PeerJS thật: tạo phòng, link mời, lobby, đồng bộ input/snapshot, host tiến hóa → guest thấy Crimson Ronin (tier 8, scale 1.40, HP 298) + `weaponAngle` vung đúng, host rời phòng
 node tests/smoke.mjs online   # 26/26 PASS — thẻ tài khoản 2 tab (Tài khoản thiết bị mặc định / Google), đăng ký thiết bị (băm PBKDF2 + muối, không lộ mật khẩu) → hồ sơ `local:<user>` → đổi tên → đăng xuất → sai mật khẩu bị từ chối → đăng nhập lại → reload khôi phục; Google chưa cấu hình không tải GIS, credential giả → thẻ xác thực + bucket `google:<sub>` + reload/đăng xuất/đăng nhập lại; lobby avatar + tag Google; phòng công khai MQTT, link `#room=CODE`, quét danh bạ → vào nhanh; host Kick → guest về menu; tắt công khai dừng presence

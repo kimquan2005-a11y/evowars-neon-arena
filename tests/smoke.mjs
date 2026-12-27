@@ -230,6 +230,17 @@ async function testMobile(browser) {
   });
   const page = await ctx.newPage();
   track(page, 'mobile', errors);
+  const cdp = await ctx.newCDPSession(page);
+  const tp = (x, y, id) => ({ x, y, id, radiusX: 12, radiusY: 12, force: 1 });
+  const touchSwipe = async (x, fromY, toY) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(x, fromY, 1)] });
+    for (let i = 1; i <= 8; i++) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(x, fromY + ((toY - fromY) * i) / 8, 1)] });
+      await page.waitForTimeout(20);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await page.waitForTimeout(350);
+  };
   await page.goto(BASE, { waitUntil: 'domcontentloaded' });
   await waitState(page, () => window.__evowars?.screen() === 'menu', 15000, 'menu boot');
   await page.waitForTimeout(700);
@@ -237,12 +248,35 @@ async function testMobile(browser) {
   const mOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check('mobile menu no horizontal overflow', mOverflow <= 1, `overflow=${mOverflow}`);
 
+  const portraitRoot = await page.evaluate(() => {
+    const root = document.querySelector('#game-root');
+    const cs = root ? getComputedStyle(root) : null;
+    const r = root?.getBoundingClientRect();
+    const screen = document.querySelector('.menu-screen');
+    return {
+      forced: root?.classList.contains('force-landscape') ?? null,
+      transform: cs?.transform ?? '', width: Math.round(r?.width ?? 0), vw: window.innerWidth,
+      touchAction: screen ? getComputedStyle(screen).touchAction : '',
+    };
+  });
+  check('mobile portrait: natural upright layout (no forced rotation)', portraitRoot.forced === false && (portraitRoot.transform === 'none' || portraitRoot.transform === '') && Math.abs(portraitRoot.width - portraitRoot.vw) <= 1, JSON.stringify(portraitRoot));
+  await page.evaluate(() => { const s = document.querySelector('.menu-screen'); if (s) s.scrollTop = 0; });
+  await touchSwipe(30, 760, 300);
+  const menuScrollTop = await page.evaluate(() => document.querySelector('.menu-screen')?.scrollTop ?? 0);
+  check('mobile portrait: menu scrolls down by touch swipe', menuScrollTop > 40, `scrollTop=${menuScrollTop} touchAction=${portraitRoot.touchAction}`);
+  await page.evaluate(() => { const s = document.querySelector('.menu-screen'); if (s) s.scrollTop = 0; });
+
   await page.click('.btn-play-solo');
   await waitState(page, () => window.__evowars?.screen() === 'lobby', 8000, 'lobby');
   await page.waitForTimeout(350);
   await shot(page, 'mobile-lobby');
   const lOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check('mobile lobby no horizontal overflow', lOverflow <= 1, `overflow=${lOverflow}`);
+  await page.evaluate(() => { const s = document.querySelector('.lobby-screen'); if (s) s.scrollTop = 0; });
+  await touchSwipe(30, 760, 320);
+  const lobbyScrollTop = await page.evaluate(() => document.querySelector('.lobby-screen')?.scrollTop ?? 0);
+  check('mobile portrait: lobby scrolls down by touch swipe', lobbyScrollTop > 40, `scrollTop=${lobbyScrollTop}`);
+  await page.evaluate(() => { const s = document.querySelector('.lobby-screen'); if (s) s.scrollTop = 0; });
   // Giảm bot về 0 để đo joystick/LƯỚT không bị bot đánh ngắt (knockback) hay hạ gục (reset EXP = 0).
   const botMinus = page.locator('button[aria-label="Giảm số bot"]');
   for (let i = 0; i < 14; i++) {
@@ -256,8 +290,7 @@ async function testMobile(browser) {
   }
   const botsZero = await page.waitForFunction(() => (document.querySelector('.step-value')?.textContent ?? '').trim() === '0' && document.querySelectorAll('.player-row.is-bot').length === 0, undefined, { timeout: 5000 }).then(() => true).catch(() => false);
   check('mobile lobby giảm được về 0 bot', botsZero === true);
-  // Mobile portrait is rotated 90° (.force-landscape): lobby scrolls in local landscape space,
-  // so bring the start button into view before checking that it's reachable & tappable.
+  // Portrait layout is upright: bring the start button into view by scrolling the lobby before checking reachability.
   await page.locator('.btn-start').scrollIntoViewIfNeeded();
   await page.waitForTimeout(150);
   const startBox = await page.locator('.btn-start').boundingBox();
@@ -289,23 +322,25 @@ async function testMobile(browser) {
     const dash = r('.touch-dash');
     const left = r('.hud-left');
     const center = r('.hud-center');
+    const util = r('.hud-util');
     return {
-      left, center, lb, atk, dash,
+      left, center, lb, atk, dash, util,
       touchHidden: document.querySelector('#touch-controls')?.classList.contains('hidden') ?? true,
       overlapLbAtk: overlap(lb, atk),
       overlapLbDash: overlap(lb, dash),
       overlapLeftCenter: overlap(left, center),
+      overlapLeftUtil: overlap(left, util),
+      overlapCenterLb: overlap(center, lb),
       overflow: document.documentElement.scrollWidth - window.innerWidth,
       vw: window.innerWidth, vh: window.innerHeight,
     };
   });
   check('touch controls visible in mobile game', layout.touchHidden === false);
   check('mobile portrait: leaderboard clear of action buttons', !layout.overlapLbAtk && !layout.overlapLbDash, `lb=${JSON.stringify(layout.lb)} atk=${JSON.stringify(layout.atk)} dash=${JSON.stringify(layout.dash)}`);
-  check('mobile portrait: HUD panels do not overlap', !layout.overlapLeftCenter, `left=${JSON.stringify(layout.left)} center=${JSON.stringify(layout.center)}`);
+  check('mobile portrait: HUD panels do not overlap', !layout.overlapLeftCenter && !layout.overlapLeftUtil && !layout.overlapCenterLb, `left=${JSON.stringify(layout.left)} center=${JSON.stringify(layout.center)} util=${JSON.stringify(layout.util)} lb=${JSON.stringify(layout.lb)}`);
   check('mobile portrait: no horizontal overflow', layout.overflow <= 1, `overflow=${layout.overflow}`);
 
   // Real multi-touch through CDP: thumb 1 on joystick (left), thumb 2 holds attack.
-  const cdp = await ctx.newCDPSession(page);
   const s0 = await readState(page);
   const atk = layout.atk;
   const dash = layout.dash;
@@ -313,19 +348,12 @@ async function testMobile(browser) {
   const ay = atk.y + atk.h / 2;
   const dx = dash.x + dash.w / 2;
   const dy = dash.y + dash.h / 2;
-  // Mobile portrait bị xoay cưỡng bức 90° (.force-landscape): quy đổi toạ độ local → màn hình.
-  // screenX = vw - localY, screenY = localX (local W = innerHeight = 844, H = innerWidth = 390).
-  const land0 = await page.evaluate(() => document.querySelector('#game-root')?.classList.contains('force-landscape') ?? false);
-  check('mobile portrait forces landscape rotation', land0 === true);
-  const toScreen = (lx, ly) => page.evaluate(([x, y]) => {
-    const forced = document.querySelector('#game-root')?.classList.contains('force-landscape');
-    return forced ? { x: window.innerWidth - y, y: x } : { x, y };
-  }, [lx, ly]);
+  // Portrait layout is upright (no forced rotation) → local coordinates equal screen coordinates.
+  const toScreen = (x, y) => Promise.resolve({ x, y });
   const joyStart = await toScreen(160, 300);
   const joyMoved = await toScreen(212, 296);
   const jx = joyStart.x;
   const jy = joyStart.y;
-  const tp = (x, y, id) => ({ x, y, id, radiusX: 12, radiusY: 12, force: 1 });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [tp(jx, jy, 1)] });
   await page.waitForTimeout(80);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [tp(joyMoved.x, joyMoved.y, 1)] });
@@ -431,8 +459,10 @@ async function testMobile(browser) {
     const dash = r('.touch-dash');
     const left = r('.hud-left');
     const center = r('.hud-center');
-    return { lb, atk, dash, left, center, overlapLbAtk: overlap(lb, atk), overlapLbDash: overlap(lb, dash), overlapLeftCenter: overlap(left, center), overflow: document.documentElement.scrollWidth - window.innerWidth, vh: innerHeight };
+    const root = document.querySelector('#game-root');
+    return { lb, atk, dash, left, center, overlapLbAtk: overlap(lb, atk), overlapLbDash: overlap(lb, dash), overlapLeftCenter: overlap(left, center), overflow: document.documentElement.scrollWidth - window.innerWidth, vh: innerHeight, vw: innerWidth, transform: root ? getComputedStyle(root).transform : '', canvasW: document.querySelector('.arena-canvas')?.clientWidth ?? 0 };
   });
+  check('landscape: auto layout after rotating phone (no forced transform, canvas fills viewport)', (land.transform === 'none' || land.transform === '') && land.canvasW === 844 && land.vw === 844 && land.vh === 390, JSON.stringify({ t: land.transform, cw: land.canvasW, vw: land.vw, vh: land.vh }));
   check('landscape: no horizontal overflow', land.overflow <= 1, `overflow=${land.overflow}`);
   check('landscape: leaderboard clear of action buttons', !land.overlapLbAtk && !land.overlapLbDash, `lb=${JSON.stringify(land.lb)} atk=${JSON.stringify(land.atk)} dash=${JSON.stringify(land.dash)}`);
   check('landscape: HUD panels do not overlap', !land.overlapLeftCenter, `left=${JSON.stringify(land.left)} center=${JSON.stringify(land.center)}`);
@@ -450,6 +480,16 @@ async function testMobile(browser) {
   check('mobile pause button opens overlay', (await page.locator('#pause-overlay:not(.hidden)').count()) === 1);
   const touchHiddenInPause = await page.evaluate(() => document.querySelector('#touch-controls')?.classList.contains('hidden') ?? true);
   check('touch controls hidden while paused', touchHiddenInPause === true);
+
+  // Rotate back to portrait: layout must follow the phone automatically without reloading.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(500);
+  const backPortrait = await page.evaluate(() => {
+    const root = document.querySelector('#game-root');
+    const c = document.querySelector('.arena-canvas');
+    return { vw: innerWidth, vh: innerHeight, canvasW: c?.clientWidth ?? 0, canvasH: c?.clientHeight ?? 0, transform: root ? getComputedStyle(root).transform : '' };
+  });
+  check('portrait: rotates back automatically when phone turns upright', backPortrait.canvasW === 390 && backPortrait.canvasH === 844 && (backPortrait.transform === 'none' || backPortrait.transform === ''), JSON.stringify(backPortrait));
 
   check('mobile console clean', errors.length === 0, errors.slice(0, 5).join(' | '));
   await ctx.close();

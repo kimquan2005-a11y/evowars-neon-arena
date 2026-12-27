@@ -43,8 +43,8 @@ interface DashPointer {
  * Mobile touch layer: dynamic-origin virtual joystick on the left half,
  * hold-to-attack + dash/sprint button on the right. Pointer Events only; every
  * finger is tracked by its pointerId so multi-touch never interferes.
- * Pointer coordinates are mapped back into #game-root local space so the same
- * logic works when the forced-landscape rotation is active.
+ * Pointer coordinates are mapped back into #game-root local space so pointer
+ * capture keeps working in both portrait and landscape layouts.
  */
 export class TouchControls {
   readonly root: HTMLDivElement;
@@ -126,21 +126,13 @@ export class TouchControls {
     this.bindDash();
   }
 
-  // ── Rotation-aware pointer mapping ──────────────────────────────────────────
-  /** Trả về toạ độ local trong #game-root (dùng chung object scratch để không cấp phát). */
+  // ── Pointer mapping ─────────────────────────────────────────────────────────
+  /** Trả về toạ độ local trong #game-root (viewport không bị xoay cưỡng bức). */
   private readonly local = { x: 0, y: 0 };
   private toLocal(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.host.getBoundingClientRect();
-    // Lớp .force-landscape được gắn lên #game-root (không phải host) → tìm qua closest.
-    const root = this.host.closest('#game-root');
-    if (root && root.classList.contains('force-landscape')) {
-      // root quay 90°: screenX = vw - localY, screenY = localX
-      this.local.x = clientY - rect.top;
-      this.local.y = rect.right - clientX;
-    } else {
-      this.local.x = clientX - rect.left;
-      this.local.y = clientY - rect.top;
-    }
+    this.local.x = clientX - rect.left;
+    this.local.y = clientY - rect.top;
     return this.local;
   }
 

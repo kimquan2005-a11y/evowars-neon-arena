@@ -13,10 +13,8 @@ export interface HudCallbacks {
   onPause: () => void;
   onToggleMute: () => void;
   onRespawn: () => void;
-  /** Yêu cầu toàn màn hình + khoá xoay ngang (tuỳ chọn, fallback toggleFullscreen). */
+  /** Yêu cầu toàn màn hình (tuỳ chọn, fallback toggleFullscreen). */
   onFullscreen?: () => void;
-  /** Xoay ngang thủ công trên mobile (toàn màn hình + orientation lock). */
-  onRotate?: () => void;
 }
 
 const ICON_SPEAKER = ['M5 12 H10 L16 7 V25 L10 20 H5 Z'];
@@ -24,7 +22,6 @@ const ICON_WAVE = ['M20 11 C 22.5 13.5, 22.5 18.5, 20 21', 'M23.5 8 C 28 13, 28 
 const ICON_MUTE = ['M19 12 L27 20', 'M27 12 L19 20'];
 const ICON_MENU = ['M7 9 H25', 'M7 16 H25', 'M7 23 H25'];
 const ICON_FULLSCREEN = ['M5 12 V5 H12', 'M20 5 H27 V12', 'M27 20 V27 H20', 'M12 27 H5 V20'];
-const ICON_ROTATE = ['M25 13 A10 10 0 1 0 26 19', 'M25 6 V13 H18'];
 
 interface LbRow {
   id: string;
@@ -81,7 +78,6 @@ export class Hud {
   private readonly utilEl: HTMLDivElement;
   private readonly muteBtn: HTMLButtonElement;
   private readonly menuBtn: HTMLButtonElement;
-  private readonly rotateBtn: HTMLButtonElement;
   private readonly lbEl: HTMLElement;
   private readonly lbHead: HTMLButtonElement;
   private readonly lbList: HTMLOListElement;
@@ -255,15 +251,8 @@ export class Hud {
       else toggleFullscreen();
     }, { ariaLabel: 'Bật/tắt toàn màn hình' });
     fullscreenBtn.appendChild(svgIcon(ICON_FULLSCREEN, '0 0 32 32', 2.6));
-    // Nút ↻ xoay ngang (chỉ hiện trên thiết bị cảm ứng) — đặt TRƯỚC menuBtn để menu luôn cuối cùng.
-    this.rotateBtn = button('hud-util-btn rotate-btn', '', () => {
-      if (this.cb.onRotate) this.cb.onRotate();
-    }, { ariaLabel: 'Xoay ngang màn hình', title: '↻ Xoay ngang' });
-    this.rotateBtn.appendChild(svgIcon(ICON_ROTATE, '0 0 32 32', 2.4));
-    this.rotateBtn.appendChild(el('span', 'rotate-label', '↻'));
     this.utilEl.appendChild(this.muteBtn);
     this.utilEl.appendChild(fullscreenBtn);
-    this.utilEl.appendChild(this.rotateBtn);
     this.utilEl.appendChild(this.menuBtn);
 
     this.lbEl = el('section', 'hud-panel leaderboard');

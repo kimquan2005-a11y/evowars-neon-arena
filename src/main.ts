@@ -113,11 +113,7 @@ const hud = new Hud(hudHost, {
     audio.playClick();
     session?.respawn();
   },
-  onFullscreen: () => toggleFullscreenWithLock(),
-  onRotate: () => {
-    audio.playClick();
-    requestNativeLandscape();
-  },
+  onFullscreen: () => toggleGameFullscreen(),
 });
 const pauseOverlay = new PauseOverlay(overlayHost, {
   onResume: () => {
@@ -133,7 +129,6 @@ const pauseOverlay = new PauseOverlay(overlayHost, {
 const resultsOverlay = new ResultsOverlay(overlayHost, {
   onPlayAgain: () => {
     audio.playClick();
-    lockLandscape();
     session?.playAgain();
   },
   onToLobby: () => {
@@ -445,7 +440,6 @@ const menuCb: MenuCallbacks = {
   onSolo(profile) {
     audio.unlock();
     audio.playClick();
-    lockLandscape();
     const clean = persistProfile(profile);
     try {
       const s = RoomSession.createLocal(clean);
@@ -459,7 +453,6 @@ const menuCb: MenuCallbacks = {
   async onCreate(profile, url) {
     audio.unlock();
     audio.playClick();
-    lockLandscape();
     const clean = persistProfile(profile);
     serverUrl = url;
     settings.serverUrl = url;
@@ -476,7 +469,6 @@ const menuCb: MenuCallbacks = {
   async onJoin(profile, code, url) {
     audio.unlock();
     audio.playClick();
-    lockLandscape();
     const clean = persistProfile(profile);
     serverUrl = url;
     settings.serverUrl = url;
@@ -555,7 +547,6 @@ const lobbyCb: LobbyCallbacks = {
   onStart() {
     audio.unlock();
     audio.playClick();
-    lockLandscape();
     stopPresence();
     session?.startMatch();
   },
@@ -613,55 +604,14 @@ function applyTouchMode(): void {
   touch.setVisible(showTouch);
 }
 
-// ── Mobile landscape: khóa hướng native + fallback xoay CSS 90° ──────────────
-/** Thiết bị cảm ứng thật (hoặc đã từng chạm) — dùng để quyết định xoay cưỡng bức. */
-function isTouchDevice(): boolean {
-  return coarseQuery.matches || hadTouch;
-}
-
-interface OrientationLockLike {
-  lock(orientation: 'landscape'): Promise<void>;
-}
-
-/** Kiểm tra runtime vì lib.dom của TypeScript hiện chưa khai báo ScreenOrientation.lock. */
-function hasOrientationLock(api: unknown): api is OrientationLockLike {
-  return typeof api === 'object' && api !== null && typeof (api as { lock?: unknown }).lock === 'function';
-}
-
-/** Khóa hướng ngang; trình duyệt từ chối (không fullscreen / iOS) thì bỏ qua im lặng. */
-function lockLandscape(): void {
-  try {
-    const so: unknown = window.screen.orientation;
-    if (hasOrientationLock(so)) {
-      void so.lock('landscape').catch(() => { /* fallback CSS .force-landscape đảm nhiệm */ });
-    }
-  } catch { /* Screen Orientation API không hỗ trợ */ }
-}
-
-/** Yêu cầu fullscreen + khóa ngang trong user gesture (nút ↻ / Toàn màn hình / Bắt đầu). */
-function requestNativeLandscape(): void {
-  try {
-    const el = document.documentElement;
-    if (!document.fullscreenElement && typeof el.requestFullscreen === 'function') {
-      void el.requestFullscreen({ navigationUI: 'hide' })
-        .then(() => lockLandscape())
-        .catch(() => lockLandscape());
-    } else {
-      lockLandscape();
-    }
-  } catch {
-    lockLandscape();
-  }
-}
-
-/** Bật/tắt fullscreen kèm khóa ngang khi vào fullscreen trên thiết bị cảm ứng. */
-function toggleFullscreenWithLock(): void {
+// ── Mobile: giữ hướng tự nhiên (dọc khi cầm dọc, tự xoay ngang khi xoay máy) ──
+/** Bật/tắt fullscreen cho thiết bị cảm ứng — không khoá hướng để máy tự xoay theo cảm biến. */
+function toggleGameFullscreen(): void {
   try {
     if (!document.fullscreenElement) {
       const el = document.documentElement;
       if (typeof el.requestFullscreen === 'function') {
         void el.requestFullscreen({ navigationUI: 'hide' })
-          .then(() => { if (wantsTouch()) lockLandscape(); })
           .catch(() => { /* trình duyệt chặn fullscreen */ });
       }
     } else if (typeof document.exitFullscreen === 'function') {
@@ -670,24 +620,14 @@ function toggleFullscreenWithLock(): void {
   } catch { /* Fullscreen API không hỗ trợ */ }
 }
 
-/** Đặt lại kích thước canvas/logic theo viewport; điện thoại cầm dọc → xoay cưỡng bức 90°. */
+/** Đặt lại kích thước canvas/logic theo viewport thật; layout dọc/ngang do CSS tự đáp ứng. */
 function applyLayout(): void {
   const vw = Math.max(1, window.innerWidth);
   const vh = Math.max(1, window.innerHeight);
-  const force = isTouchDevice() && vh > vw;
-  app.classList.toggle('force-landscape', force);
-  if (force) {
-    // root rộng = chiều cao viewport, cao = chiều rộng viewport; quay 90° quanh góc trên-trái.
-    app.style.width = `${vh}px`;
-    app.style.height = `${vw}px`;
-    app.style.transform = `translate(${vw}px, 0) rotate(90deg)`;
-    renderer.resize(vh, vw);
-  } else {
-    app.style.width = '';
-    app.style.height = '';
-    app.style.transform = '';
-    renderer.resize(vw, vh);
-  }
+  app.style.width = '';
+  app.style.height = '';
+  app.style.transform = '';
+  renderer.resize(vw, vh);
   applyTouchMode();
 }
 

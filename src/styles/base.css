@@ -78,7 +78,7 @@ body,
   padding: 0;
   overflow: hidden;
   overscroll-behavior: none;
-  touch-action: none;
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   background: #05040d;
@@ -104,20 +104,13 @@ body {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  touch-action: none;
+  touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 
-/* Xoay cưỡng bức 90° trên điện thoại cầm dọc: JS đặt width/height/transform theo pixel thật. */
-#game-root.force-landscape {
-  inset: auto;
-  left: 0;
-  top: 0;
-  transform-origin: top left;
-  will-change: transform;
-}
+/* Layout giữ hướng tự nhiên: màn hình dọc dùng bố cục dọc cuộn được, xoay ngang tự đổi bố cục. */
 
 .arena-canvas {
   display: block;

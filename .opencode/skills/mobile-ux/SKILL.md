@@ -64,8 +64,8 @@ Quy tắc CSS:
 - Font-size HUD dùng `clamp(11px, 2.6vw, 16px)`; số liệu quan trọng (HP, Kill, Combo) ≥ 14px trên mobile; đảm bảo chữ tiếng Việt đủ dấu (không cắt line-height quá sát).
 - Vùng chạm tối thiểu **48×48px** (tốt nhất 56px+); khoảng cách giữa các nút ≥ 12px; tránh đặt nút sát mép trên (tai thỏ/notch) và mép dưới (gesture bar) — luôn cộng `env(safe-area-inset-*)`.
 - Dùng container/`flex` + `min()`/`clamp()`; không cố định pixel cứng cho HUD. Thử ở 320×568, 360×640, 390×844 (portrait) và 844×390, 932×430 (landscape).
-- **Portrait**: vẫn chơi được (HUD xếp gọn, joystick trái/nút phải ở đáy). Hiển thị gợi ý xoay ngang (overlay nhẹ, không chặn) lần đầu.
-- **Landscape**: bố cục chuẩn; joystick và nút nằm hai góc dưới, HUD trên cao.
+- **Portrait**: bố cục dọc tự nhiên (không xoay cưỡng bức, không khoá hướng): menu/lobby cuộn dọc bằng vuốt (`touch-action: pan-y` trên `.screen`), trong trận HUD xếp gọn ở góc trên, joystick trái/nút phải ở đáy.
+- **Landscape**: khi người dùng xoay ngang máy, `resize`/`orientationchange` + CSS `@media` tự đổi bố cục ngang; joystick và nút nằm hai góc dưới, HUD trên cao.
 - Không để HUD chặn vùng chơi: dùng `pointer-events: none` cho khối hiển thị, chỉ bật `pointer-events: auto` cho nút bấm được.
 - Không gây layout shift khi HP/XP thay đổi: thanh cố định khung, chỉ đổi `transform: scaleX()` hoặc `width` trong khung cố định; leaderboard cố định chiều rộng tối đa.
 - Màu HUD theo bảng palette Dark Neon Fantasy; nền bán trong suốt (`rgba(7,6,15,0.6)`) + viền neon mảnh để chữ luôn đọc được trên nền sáng/tối.
@@ -98,10 +98,11 @@ Quy tắc CSS:
 
 ## 8. Checklist nghiệm thu mobile (bắt buộc kiểm bằng Playwright MCP)
 
-- [ ] Giả lập 390×844 (touch) và 844×390 (landscape): joystick bên trái, nút chém/dash bên phải, không che nhau, không tràn.
+- [ ] Ở 390×844 (portrait): không có transform xoay cưỡng bức; menu/lobby cuộn xuống được bằng vuốt cảm ứng; sau khi vào trận, thao tác trên canvas không cuộn trang.
+- [ ] Giả lập 390×844 (touch) và 844×390 (landscape): joystick bên trái, nút chém/dash bên phải, không che nhau, không tràn; xoay qua lại tự đổi bố cục/canvas.
 - [ ] Joystick: chạm nửa trái → xuất hiện tại điểm chạm; kéo → nhân vật di chuyển đúng hướng; nhả → dừng và ẩn.
 - [ ] Đa điểm: giữ joystick + giữ nút chém cùng lúc → vừa di chuyển vừa chém liên tục; bấm dash khi đang giữ joystick → dash đúng hướng, joystick không bị reset.
-- [ ] Không cuộn trang, không zoom, không bật context menu khi thao tác trên canvas; xoay ngang/dọc giữ nguyên trạng thái chơi và vẽ lại đúng.
+- [ ] Trong trận không cuộn trang, không zoom, không bật context menu khi thao tác trên canvas; xoay ngang/dọc giữ nguyên trạng thái chơi và vẽ lại đúng.
 - [ ] HUD hiển thị đủ: HP, XP (có mốc cấp kế), cấp + tên tiến hóa, Kill, Combo, Leaderboard; chữ tiếng Việt đủ dấu, không cắt.
 - [ ] 320×568 không vỡ layout; nút và chữ vẫn đọc được, vùng chạm ≥ 48px.
 - [ ] Safe-area: trên máy có notch (emulate) HUD/nút không bị che.
